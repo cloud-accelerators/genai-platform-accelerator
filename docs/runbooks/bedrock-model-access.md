@@ -35,7 +35,14 @@ Access to Bedrock serverless models is enabled by default in commercial Regions 
 
 Amazon models such as Titan Embeddings and Amazon Rerank 1.0 aren't sold through Marketplace and need none of these steps.
 
-**A rerank model** such as Cohere Rerank 3.5 has no playground. Call it once as an admin in `rerankRegion` instead, after setting the variables from `accelerator_config.py` above (this costs a fraction of a cent):
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+**A rerank model** such as Cohere Rerank 3.5 has no playground. Call it once as an admin in `rerankRegion` instead (this costs a fraction of a cent):
 
 ```bash
 export RERANK_REGION="$(jq -r '.rerankRegion // empty' src/infra/config/env.${ENV}.json)"
@@ -61,7 +68,7 @@ See [Access Amazon Bedrock foundation models](https://docs.aws.amazon.com/bedroc
 
 ## Cross-Region inference profiles
 
-Current Claude models can't be called by their bare model ID from most Regions, including eu-west-1. They must be called through an inference profile, which is what the `eu.` prefix on the default IDs is:
+Current Claude models can't be called by their bare model ID from most Regions. They must be called through an inference profile, which is what the prefix on the model IDs is, for example `eu.`:
 
 | Profile prefix | Where requests are processed | Example |
 |---|---|---|
@@ -69,7 +76,7 @@ Current Claude models can't be called by their bare model ID from most Regions, 
 | `global.` | Any Region worldwide — no data residency | `global.anthropic.claude-sonnet-5-5` |
 | `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
 
-Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography. On 18-11-2026, Claude Sonnet 5.5, Haiku 5.5 and Opus 5.5 all had `eu.` profiles in eu-west-2.
+Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography.
 
 The CDK stacks already grant the IAM permissions profiles need: the profile ARN plus the foundation model in every destination Region. See `src/infra/lib/bedrock-iam.ts`. If you add a new Lambda that calls Bedrock, use `bedrockModelResources(this, config)` rather than a Region-scoped `foundation-model/*` ARN, or calls through a profile fail with `AccessDeniedException`; with `allowedModelIds` set, it grants only the allowed models.
 
@@ -209,7 +216,7 @@ If you receive `ValidationException` ("on-demand throughput isn't supported") or
 
 The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and ingestion embeddings. Amazon models are enabled by default and need no Marketplace subscription or use-case form. `embeddingModelId` can also be Titan Text Embeddings v1, or Cohere Embed English or Multilingual v3; synth fails on any other, because the platform has to speak each model's request format. A Cohere model needs enabling once, like any third-party model ([First-time model access](#first-time-model-access)).
 
-**Vectors from two models are never compared.** Every vector in S3 Vectors or OpenSearch Serverless, reviewed answers included, and every cached answer, records the model that made it, and searches only compare with the current model's. Vectors and cached answers stored before this was recorded (before 18-11-2026) count as the current model's. So a model change can't give meaningless matches, but a document isn't found again until it's been re-ingested with the new model. A Bedrock Knowledge Base embeds documents itself, with the model it was created with.
+**Vectors from two models are never compared.** Every vector in S3 Vectors or OpenSearch Serverless, reviewed answers included, and every cached answer, records the model that made it, and searches only compare with the current model's. So a model change can't give meaningless matches, but a document isn't found again until it's been re-ingested with the new model. A Bedrock Knowledge Base embeds documents itself, with the model it was created with.
 
 ### Changing the embedding model
 

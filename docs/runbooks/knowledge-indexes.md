@@ -6,7 +6,7 @@ Each use case's documents are kept in a knowledge index, in S3 Vectors or OpenSe
 
 - **It moves a use case's documents** when its index name (`knowledgeIndexName`) or vector store (`vectorStoreBackend`) changes. The registry starts the move in the background; the Lambda clears the old index, sends the use case's own documents back to ingestion and writes its reviewed answers to the new index.
 - **It ingests everything again after a deployment change** to `vectorStoreBackend` or `embeddingModelId`, when `src/scripts/reingest_knowledge.py` starts it: it moves each use case that follows the deployment's store, or rebuilds each index at the new embedding model's vector size.
-- **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`
+- **It checks daily, at 07:30 UTC, for use cases whose index settings could show documents to the wrong people**: active ones sharing an index with one that other groups may ask. It emails the alert topic every day while any is left, saying what to do. There's no alarm for this. `{"checkOrphans": true}` returns them as `accessProblems`.
 - **At the same time, it checks for orphaned indexes**: indexes no registered use case uses. It emails the alert topic about them, every day while any is left, and publishes `OrphanedIndexes`.
 
 How indexes, sharing and moves work is in [Knowledge indexes](../guides/documents-and-knowledge-indexes.md#knowledge-indexes). This runbook is for when something needs doing.
@@ -14,8 +14,8 @@ How indexes, sharing and moves work is in [Knowledge indexes](../guides/document
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
+export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
-export AWS_PAGER="" AWS_REGION=${REGION}
 VECTORS=${APP}-vectors-${ACCOUNT}-${REGION}
 BUCKET=${APP}-knowledge-${ACCOUNT}-${REGION}
 ```
@@ -59,7 +59,7 @@ An OpenSearch Serverless collection accepts requests only through its VPC endpoi
 | Where it came from | How to tell | What to do |
 |---|---|---|
 | A use case deletion that failed | The use case is still in the admin console's Deregistered list, and **Delete permanently** says the last deletion stopped | Delete it again from there, which finishes the job, or delete the index |
-| A use case's index changed before moves existed, or a move failed | The passages' `useCase` is a registered use case that now uses another index | Make sure that use case's documents are in its current index (its Documents page in the admin console shows each as Indexed), then delete the index |
+| A move that failed | The passages' `useCase` is a registered use case that now uses another index | Make sure that use case's documents are in its current index (its Documents page in the admin console shows each as Indexed), then delete the index |
 | An index someone should use | You know which use case it belongs to | Set it as that use case's index name through the API (the console only offers indexes a use case already uses): `PUT /registry/{useCaseId}` with `{"knowledgeIndexName": "<index>"}`. That use case's own documents move into it too |
 | Documents uploaded to a folder no use case is registered for, such as a typo in `documents/<name>/` | `aws s3 ls s3://${BUCKET}/documents/${INDEX}/` lists files, and no use case has that ID | Register the use case with that ID, which then uses the index; or delete the folder (`aws s3 rm s3://${BUCKET}/documents/${INDEX}/ --recursive`), which removes the passages, then delete the index (step 3) |
 
@@ -131,7 +131,7 @@ A move logs `move_start` with the old and new index, then `move_queued` with wha
 - **The documents**: the use case's Documents page in the admin console shows each one Indexing, then Indexed. Or check the ingestion records, which name the index each document is in:
 
   ```bash
-  USE_CASE=quick-answers
+  USE_CASE=my-use-case
   aws dynamodb scan --table-name ${APP}-ingestion \
     --filter-expression "begins_with(s3Key, :p)" --expression-attribute-values "{\":p\": {\"S\": \"documents/${USE_CASE}/\"}}" \
     --query 'Items[].{key: s3Key.S, index: indexName.S, status: status.S}' --output table

@@ -22,7 +22,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-The `ModelCircuitBreakerActivated` metric counts requests that called a fallback first, and each one logs `model_circuit_open`, naming the model, its fallback and its failure count. Check the logs of the three places that choose models (use your `appName` if it isn't the default):
+The `ModelCircuitBreakerActivated` metric counts requests that called a fallback first, and each one logs `model_circuit_open`, naming the model, its fallback and its failure count. Check the logs of the three places that choose models:
 
 ```bash
 for fn in runtime-router pipeline-executor llm-judge; do
@@ -75,18 +75,18 @@ Usually there's nothing to do: once the model recovers and stops failing, its ci
 
 To close it sooner, once the model works again:
 
-**Step 1 — check the model is healthy:**
-
-```bash
-aws bedrock-runtime converse \
-  --model-id eu.anthropic.claude-sonnet-4-6 \
-  --messages '[{"role":"user","content":[{"text":"ping"}]}]'
-```
-
-**Step 2 — delete its counters for the last 15 minutes.** Set `MODEL` to the model ID from the log or the scan above:
+**Step 1 — check the model is healthy.** Set `MODEL` to the model ID from the log or the scan above, for example `eu.anthropic.claude-sonnet-4-6`:
 
 ```bash
 MODEL=eu.anthropic.claude-sonnet-4-6
+aws bedrock-runtime converse \
+  --model-id $MODEL \
+  --messages '[{"role":"user","content":[{"text":"ping"}]}]'
+```
+
+**Step 2 — delete its counters for the last 15 minutes:**
+
+```bash
 SLOT=$(( $(date +%s) / 300 ))
 for s in $SLOT $((SLOT - 1)) $((SLOT - 2)); do
   aws dynamodb delete-item \

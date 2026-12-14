@@ -2,7 +2,7 @@
 
 The GenAI Platform Accelerator is a REST API: applications ask use cases questions, and administrators and reviewers manage use cases and human review, all through the endpoints below. This page lists every endpoint, what each request can contain and what it returns.
 
-**Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.eu-west-2.amazonaws.com/v1/`, written `{API_ENDPOINT}` in these docs. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/real-time-results.md)).
+**Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.<region>.amazonaws.com/v1/`. The guides' commands keep it in `API`, which signing in as in [step 6 of Getting started](../README.md#6-register-your-first-use-case) sets, with your token in `TOKEN`. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/real-time-results.md)).
 
 **Signing in.** Every request must be signed in the way the deployment's `authMode` sets ([Auth mode](configuration.md#auth-mode)):
 
@@ -185,7 +185,7 @@ Only administrators may register, change or deregister a use case. Administrator
 
 ## Documents and reviewed answers
 
-For administrators: the documents a use case answers from, in its folder of the knowledge bucket (`documents/{useCaseId}/`), and the answers reviewers approved for it. These routes work for any registered use case, including a deregistered one, whatever its runtime: `simple-rag` and pipeline steps retrieve from its documents, and agents search them. Copying files to the folder with the AWS CLI, as [Building use cases](guides/building-use-cases.md#building-a-simple-rag-use-case) shows, still works; these routes list, add and delete the same files.
+For administrators: the documents a use case answers from, in its folder of the knowledge bucket (`documents/{useCaseId}/`), and the answers reviewers approved for it. These routes work for any registered use case, including a deregistered one, whatever its runtime: `simple-rag` and pipeline steps retrieve from its documents, and agents search them. Copying files to the folder with the AWS CLI, as [uploading documents](guides/building-rag-use-cases.md#3-upload-its-documents) shows, still works; these routes list, add and delete the same files.
 
 | Request | Body | Returns |
 |---|---|---|
@@ -204,7 +204,7 @@ curl -X PUT "$UPLOAD_URL" -H "Content-Type: application/pdf" \
   -H "x-amz-meta-uploaded-by: $UPLOADED_BY" --data-binary @leave-policy.pdf
 ```
 
-Send every header in `headers` as it was returned. The `Content-Type`, the `x-amz-meta-uploaded-by` header (who asked for the URL, which the listing shows) and the file's size are signed, so S3 refuses the upload with `403` if any is missing or different, or if it's sent over plain HTTP. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/building-use-cases.md#building-a-simple-rag-use-case)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
+Send every header in `headers` as it was returned. The `Content-Type`, the `x-amz-meta-uploaded-by` header (who asked for the URL, which the listing shows) and the file's size are signed, so S3 refuses the upload with `403` if any is missing or different, or if it's sent over plain HTTP. Ingestion starts a few seconds after it lands; a document of the same name is replaced and indexed again. `POST` refuses with `400` a name with folders, a leading dot or control characters, one ending `.metadata.json`, a type the use case's backend doesn't read, and a file that's empty or bigger than 50 MB. The types are `.pdf`, `.docx`, `.html`, `.htm`, `.csv`, `.txt` and `.md` with OpenSearch Serverless or S3 Vectors ([how each is read](guides/documents-and-knowledge-indexes.md#document-types)), and `.pdf`, `.docx`, `.doc`, `.html`, `.csv`, `.xls`, `.xlsx`, `.txt` and `.md` with a Bedrock Knowledge Base.
 
 **Removing a reviewed answer** takes it out of the use case's vector store, or, for a Knowledge Base use case, deletes its document so the next sync removes it. It also deletes the saved copy in the feedback bucket. S3 keeps the old version for 90 days ([removing every copy](runbooks/feedback-loop-failures.md#removing-every-copy-of-a-correction)). Questions stop finding it straight away, or after the sync. The review, its decision and the answer the asker was given are kept; the review records who removed it (`correctionDeletedAt`, `correctionDeletedBy`). An answer already cached in the semantic cache can still be served from it until the cache entry expires.
 

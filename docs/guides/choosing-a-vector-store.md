@@ -1,6 +1,6 @@
 # Choosing a Vector Store
 
-Every use case answers from the documents uploaded for it, and the vector store is where their passages are kept and searched. The platform supports three, chosen with `vectorStoreBackend` in `env.<env>.json`. This guide helps you choose one, set it up, and change it later. Every setting is listed in the [configuration reference](../configuration.md#vector-store-retrieval-backend); what an index is in each store, and the document types each reads, are in [Building use cases](documents-and-knowledge-indexes.md#knowledge-indexes).
+Every use case answers from the documents uploaded for it, and the vector store is where their passages are kept and searched. The platform supports three, chosen with `vectorStoreBackend` in `env.<env>.json`. This guide helps you choose one, set it up, and change it later. Every setting is listed in the [configuration reference](../configuration.md#vector-store-retrieval-backend); what an index is in each store, and the document types each reads, are in [Documents and knowledge indexes](documents-and-knowledge-indexes.md#knowledge-indexes).
 
 ---
 
@@ -142,9 +142,9 @@ Set both IDs in `env.<env>.json`, alongside `"vectorStoreBackend": "bedrock-kb"`
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```
 
@@ -214,8 +214,8 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```
 
@@ -242,4 +242,4 @@ Ingestion runs in the background; follow it as in [re-ingesting after a deployme
 
 ---
 
-**Next:** upload documents for a use case and check they're found ([Building use cases](documents-and-knowledge-indexes.md#knowledge-indexes)). If ingestion fails, see [Document Ingestion Failures](../runbooks/document-ingestion-failures.md).
+**Next:** upload documents for a use case and check they're found ([Documents and knowledge indexes](documents-and-knowledge-indexes.md#knowledge-indexes)). If ingestion fails, see [Document Ingestion Failures](../runbooks/document-ingestion-failures.md).

@@ -2,7 +2,7 @@
 
 ## What this is
 
-The feedback loop indexes the approved answers that reviewers choose to add into the vector store (OpenSearch Serverless or S3 Vectors, per `vectorStoreBackend`), so later questions can use them ([how they're used](../api-reference.md#how-an-added-answer-is-used)). These runbook steps call them corrections, like the files they're saved in, even when the reviewer approved the draft unchanged. The flow is:
+The feedback loop indexes the approved answers that reviewers choose to add into the use case's vector store (S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base), so later questions can use them ([how they're used](../api-reference.md#how-an-added-answer-is-used)). These runbook steps call them corrections, like the files they're saved in, even when the reviewer approved the draft unchanged. The flow is:
 
 1. A HITL reviewer approves a review via `PUT /hitl/{reviewId}` (`hitl-review-api`), with a general version of the question as `knowledgeQuestion`. **Without it, nothing is added: the steps below don't happen, and the review stays `APPROVED`.** The HITL record is set to `APPROVED`
 2. Once the approval has gone through, the general question, the approved answer, its sources, and the review and use case IDs are written to `s3://<appName>-feedback-{account}-{region}/corrections/{reviewId}.json`. While the review's workflow is waiting, its `SaveCorrection` step writes it (`<appName>-hitl-workflow`). After the review window, or for a review with no workflow, `hitl-review-api` writes it. A decision that fails writes nothing
@@ -62,7 +62,13 @@ aws sqs get-queue-attributes --queue-url "$DLQ_URL" \
   --attribute-names ApproximateNumberOfMessages
 ```
 
-**Fix:** once the cause is fixed, move the messages back to `<appName>-feedback-queue` with `aws sqs start-message-move-task --source-arn <dlq-arn>`, which redrives them to the original queue.
+**Fix:** once the cause is fixed, move the messages back to `<appName>-feedback-queue`, the queue they came from:
+
+```bash
+DLQ_ARN=$(aws sqs get-queue-attributes --queue-url "$DLQ_URL" \
+  --attribute-names QueueArn --query "Attributes.QueueArn" --output text)
+aws sqs start-message-move-task --source-arn "$DLQ_ARN"
+```
 
 ### S3 trigger not firing
 
@@ -92,23 +98,7 @@ The Lambda read and embedded the correction but failed to write it to the vector
 | S3 Vectors | `AccessDeniedException` | Lambda role missing the `S3Vectors` statement | Redeploy the Knowledge stack; the statement is added when `vectorStoreBackend` is `s3vectors` |
 | S3 Vectors | `ValidationException` on dimension | The index was created with a different embedding model | Recreate the index, or set `embeddingModelId` back to the model that created it |
 
-**Re-run the Lambda against a correction file:**
-
-```bash
-aws lambda invoke \
-  --function-name ${APP}-feedback-loop \
-  --payload '{
-    "Records": [{
-      "s3": {
-        "bucket": {"name": "${APP}-feedback-${ACCOUNT}-${REGION}"},
-        "object": {"key": "corrections/test-correction.json"}
-      }
-    }]
-  }' \
-  /tmp/feedback-result.json && cat /tmp/feedback-result.json
-```
-
-(First create a test correction file in S3.)
+Once the cause is fixed, run the feedback loop on the correction again ([Manually re-triggering a stuck correction](#manually-re-triggering-a-stuck-correction)).
 
 ### Embedding model failure
 
@@ -123,20 +113,28 @@ aws logs filter-log-events \
   --start-time $(( ($(date +%s) - 86400) * 1000 ))
 ```
 
-**Fix:** once the model is available, redrive the DLQ (see above) or re-trigger the correction manually (see below).
+**Fix:** once the model is available, move the messages back from the dead-letter queue ([Corrections stuck in the dead-letter queue](#corrections-stuck-in-the-dead-letter-queue)) or [re-trigger the correction](#manually-re-triggering-a-stuck-correction).
 
 ---
 
 ## Manually re-triggering a stuck correction
 
-If a correction is stuck and the root cause is fixed, re-trigger it by re-uploading the correction file to S3:
+If a correction is stuck and the root cause is fixed, write its file again, which runs the feedback loop on it. Only do this for a review with a `knowledgeQuestion`. Never put the user's own question there: other users could see it.
+
+Set `REVIEW_ID` to the review's ID, for example `3f2b9c1e-…`:
 
 ```bash
-REVIEW_ID="review-abc123"
+REVIEW_ID=the-review-id
 BUCKET="${APP}-feedback-${ACCOUNT}-${REGION}"
 ```
 
-Get the correction from DynamoDB:
+If the file is there, copy it onto itself:
+
+```bash
+aws s3 cp s3://${BUCKET}/corrections/${REVIEW_ID}.json s3://${BUCKET}/corrections/${REVIEW_ID}.json --metadata-directive REPLACE
+```
+
+If it was never written, build it from the review and upload it:
 
 ```bash
 aws dynamodb get-item \
@@ -147,19 +145,11 @@ aws dynamodb get-item \
       useCaseId: .useCaseId.S,
       knowledgeQuestion: .knowledgeQuestion.S,
       correctedAnswer: .correctedAnswer.S
-    }' > /tmp/correction.json
+    }' > correction.json
+aws s3 cp correction.json s3://${BUCKET}/corrections/${REVIEW_ID}.json
 ```
 
-Re-upload to trigger Lambda:
-
-```bash
-aws s3 cp /tmp/correction.json \
-  s3://${BUCKET}/corrections/${REVIEW_ID}.json
-```
-
----
-
-Only do this for a review with a `knowledgeQuestion`. Never put the user's own question there: other users could see it.
+A file built this way has no `sources`, so answers that use it list none.
 
 ---
 
@@ -203,18 +193,13 @@ Copies also stay in the review, in audit records and conversations of answers th
 
 After the Lambda runs, the HITL record should be `RESOLVED` and the log should show `correction_indexed`. Each correction is stored with the key and `documentId` `correction-{reviewId}`, which ties it to its review, and a readable `source`, `Reviewed answer: <the general question>`, in the use case's `knowledgeIndexName`; that's the name answers list it under. With a Bedrock Knowledge Base, the correction is saved as `documents/<useCaseId>/corrections/correction-{reviewId}.txt` and listed as `Reviewed answer`.
 
-**Corrections indexed before readable names** are listed as `human-correction/{reviewId}`. To rename them, write their files again, which runs the feedback loop on each and replaces the stored record (the reviews stay `RESOLVED`). `BUCKET` and `REGION` are set as in the steps above:
+**S3 Vectors:** set `INDEX` to the use case's `knowledgeIndexName`, for example `policy-docs`:
 
 ```bash
-aws s3 cp s3://${BUCKET}/corrections/ s3://${BUCKET}/corrections/ --recursive --metadata-directive REPLACE --region ${REGION}
-```
-
-**S3 Vectors:**
-
-```bash
+INDEX=my-index
 aws s3vectors get-vectors \
   --vector-bucket-name "${APP}-vectors-${ACCOUNT}-${REGION}" \
-  --index-name hr-policies \
+  --index-name ${INDEX} \
   --keys "correction-${REVIEW_ID}" \
   --return-metadata
 ```
@@ -237,6 +222,6 @@ aws logs filter-log-events \
 
 If corrections are being indexed but future queries still return incorrect answers, possible causes:
 
-- **Low retrieval score** — the correction chunk isn't being retrieved for the relevant query. Check `ragTopK` and whether the correction's embedding similarity is above the retrieval threshold.
+- **Not retrieved** — the correction isn't among the `ragTopK` passages retrieved for the question. Check its general question is worded the way users ask, or raise `ragTopK`.
 - **Cache not invalidated** — the old (incorrect) answer is still in the semantic cache for that query. See [semantic-cache-invalidation.md](semantic-cache-invalidation.md).
 - **System prompt overrides correction** — the system prompt is steering the model to a different answer regardless of context. Review the use case system prompt.

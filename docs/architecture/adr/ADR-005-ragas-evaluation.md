@@ -78,7 +78,7 @@ Written up on 10-11-2026; the decision above was recorded with only its first re
 - Only simple-rag use cases are evaluated. Strands and pipeline use cases need their runtimes to return the passages they used.
 - A run asks at most 50 questions, four at a time, to fit the Lambda's 15 minutes.
 - The Bedrock Model Evaluation mode now runs per use case, with the use case's model; it still calls the model without retrieval or the use case's prompt.
-- Deployers move their dataset to `eval/{useCaseId}/golden-dataset.jsonl` and delete `goldenDatasetS3Key` ([runbook](../../runbooks/ragas-evaluation.md#moving-from-one-dataset-for-the-whole-deployment)).
+- Deployers move their dataset to `eval/{useCaseId}/golden-dataset.jsonl` and delete `goldenDatasetS3Key` ([runbook](../../runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)).
 
 ## Amendment (30-11-2026): remove the Bedrock modes
 

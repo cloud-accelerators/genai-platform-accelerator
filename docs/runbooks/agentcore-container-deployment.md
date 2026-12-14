@@ -67,7 +67,7 @@ If nothing in `src/services/runtimes/strands` changed, apart from its tests and 
 
 ## Step 3 — Verify the deployment
 
-The `agentcore` system tests ask the container a question end to end:
+The agent system tests ask the container a question end to end:
 
 ```bash
 pytest src/tests/system/runtimes/test_agents.py --env ${ENV} -v -rs
@@ -82,12 +82,11 @@ curl -X POST "${API}/query?useCaseId=agentcore-check" \
   -d '{"query": "test query"}'
 ```
 
-Then check the result in `<appName>-async-results` (or poll `GET /query/{requestId}`). Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
+Then poll for the result with the `requestId` it returned, for example `3f2b…`. Its `status` moves from `RUNNING` to `COMPLETED`, with `answer` and `sources`. `FAILED` includes an `error`:
 
 ```bash
-aws dynamodb get-item --table-name ${APP}-async-results \
-  --key '{"requestId": {"S": "REQUEST_ID"}}' \
-  --query 'Item.status.S' --output text
+REQUEST_ID=the-request-id
+curl "${API}/query/${REQUEST_ID}" -H "Authorization: Bearer ${TOKEN}"
 ```
 
 Find the AgentCore Runtime's log group and check its recent logs:
@@ -97,8 +96,6 @@ LOG_GROUP=$(aws logs describe-log-groups --region ${REGION} --log-group-name-pre
   --query 'logGroups[0].logGroupName' --output text)
 aws logs filter-log-events --region ${REGION} --log-group-name ${LOG_GROUP} --start-time $(( ($(date +%s) - 600) * 1000 ))
 ```
-
-(`date -v-10M` is macOS; on Linux use `date -d '10 minutes ago' +%s000`.)
 
 ---
 

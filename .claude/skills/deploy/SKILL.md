@@ -33,41 +33,41 @@ Give each command as its own block, with no `#` comments inside (they don't past
 
 1. **Foundation** — tables, buckets, queues, vector store
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV})
    ```
 2. **ExampleTools** (dev and test only, never in prod) — example Gateway and mock MCP server. Before Orchestration, put its `ExampleGatewayId` output in `agentcoreGatewayId` and its `ExampleMcpServerConfig` output in `mcpServers` in `env.${ENV}.json`
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}ExampleTools-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}ExampleTools-${ENV} --context env=${ENV})
    ```
 3. **Security** — WAF, Cognito, Guardrails, AgentCore Identity
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}Security-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}Security-${ENV} --context env=${ENV})
    ```
 4. **ExampleFrontends** (dev and test only, never in prod; cognito auth mode) — the example frontends' Cognito app client, for `src/scripts/frontend_config.py`
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}ExampleFrontends-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}ExampleFrontends-${ENV} --context env=${ENV})
    ```
 5. **Knowledge** — RAG pipeline, LLM-as-Judge, quality exceptions, feedback loop
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}Knowledge-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}Knowledge-${ENV} --context env=${ENV})
    ```
 6. **Orchestration** — API, router, runtimes, registry, ingestion, Step Functions; builds and pushes the Strands container image (Docker must be running)
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV})
    ```
 7. **Observability** — dashboards, alarms, eval schedule
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}Observability-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}Observability-${ENV} --context env=${ENV})
    ```
 8. **UseCases** (dev and test only, never in prod) — example use cases, one per runtime
    ```bash
-   (cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV} --require-approval never)
+   (cd src/infra && npx cdk deploy ${STACK}UseCases-${ENV} --context env=${ENV})
    ```
 
 The five platform stacks can also go in one command, as in the README's Getting started:
 
 ```bash
-(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV} --require-approval never)
+(cd src/infra && npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})
 ```
 
 Never use `cdk deploy --all` for prod: it deploys every stack the app defines, ExampleTools, ExampleFrontends and UseCases included.

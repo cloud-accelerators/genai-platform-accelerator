@@ -21,21 +21,22 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+
 Check CloudWatch Logs on the runtime router:
 
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-runtime-router \
-  --filter-pattern "budget_exceeded" \
+  --filter-pattern "?budget_exceeded ?use_case_budget_exceeded" \
   --start-time $(( ($(date +%s) - 3600) * 1000 ))
 ```
 
-The log entry includes `key`, `used`, and `budget` fields. The key format tells you which budget was hit:
+Each entry includes `used` and `budget`. A per-use-case budget logs `use_case_budget_exceeded`, with `use_case_id`. The others log `budget_exceeded`, with a `key` that tells you which budget was hit:
 
 | Key pattern | Budget type |
 |---|---|
 | `global:{date}` | Global |
-| `usecase:{useCaseId}:{date}` | Per-use-case |
 | `user:{userId}:{date}` | Per-user |
 
 To check current usage directly:
@@ -124,8 +125,8 @@ cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 For a specific use case hitting its per-use-case limit, update the registry:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"dailyTokenBudget": 1000000}'
 ```
@@ -199,4 +200,4 @@ done
 | Small team pilot (< 50 users) | 5,000,000 | 100,000 |
 | Production (hundreds of users) | 50,000,000+ | 200,000 |
 
-Tokens consumed depend heavily on `maxTokens`, model choice, and whether streaming is enabled. Monitor actual usage for one week before setting production limits.
+Tokens consumed depend heavily on `maxTokens`, the model, and how many passages each prompt carries (`ragTopK`). Monitor actual usage for one week before setting production limits.

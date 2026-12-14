@@ -1,6 +1,6 @@
 # Real-time results
 
-The async runtimes, `strands`, `managed-agent` and `pipeline`, return HTTP 202 without waiting for the agent, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
+This guide picks up once a use case is registered and answering, and covers getting its answers as soon as they're ready. The async runtimes, `strands`, `managed-agent` and `pipeline`, return HTTP 202 without waiting for the agent, unless the answer comes from the use case's semantic cache, when they return `200` with `"cached": true`. Without WebSocket, clients must poll `GET /query/{requestId}`. The Accelerator WebSocket API eliminates polling.
 
 ## When it's available
 
@@ -14,8 +14,10 @@ The WebSocket API only exists where it can be secured. API Gateway can't make a 
 - `iam` auth mode: sign the connection request with SigV4, as for the REST API.
 
 ```javascript
-const ws = new WebSocket(`wss://{WS_API_ID}.execute-api.{REGION}.amazonaws.com/live?token=${idToken}`);
+const ws = new WebSocket(`${wsApiUrl}?token=${idToken}`);
 ```
+
+Here `wsApiUrl` is the `WsApiUrl` output, such as `wss://abc123.execute-api.<region>.amazonaws.com/live`, and `idToken` is the caller's token.
 
 A connection without a valid token is refused with `401`. The token is only checked when the connection opens, so a connection stays open after the token expires.
 
@@ -31,20 +33,19 @@ ws.onmessage = (event) => {
 
 `src/scripts/websocket_check.py` shows the whole flow in Python.
 
-**Step 2 — Include `connectionId` in your REST query:**
+**Step 2 — Include `connectionId` in your REST query.** The commands here use the `API` and `TOKEN` that signing in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case) sets, with your use case's ID in place of `my-use-case`:
 
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=research-agent" \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X POST "${API}/query?useCaseId=my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "Summarise the key findings from the 2024 annual report",
+    "query": "Summarise the key findings from the annual report",
     "connectionId": "abc123def456"
   }'
 ```
 
-Returns 202 without waiting for the agent: { "requestId": "uuid", "status": "running", ... }:
-
+It returns `202` without waiting for the agent, with the `requestId` and `"status": "running"`.
 
 **Step 3 — Receive the result:**
 
@@ -52,10 +53,10 @@ Returns 202 without waiting for the agent: { "requestId": "uuid", "status": "run
 {
   "requestId":  "uuid",
   "status":     "COMPLETED",
-  "useCaseId":  "research-agent",
+  "useCaseId":  "my-use-case",
   "sessionId":  "uuid",
-  "answer":     "The 2024 annual report highlights...",
-  "sources":    ["documents/research-agent/annual-report-2024.pdf"],
+  "answer":     "The annual report highlights...",
+  "sources":    ["documents/my-use-case/annual-report.pdf"],
   "judged":     true,
   "judgeScore": 4,
   "guardrailIntervened": false
@@ -77,7 +78,7 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 
 **The `connectionId` must be one you opened.** The router only pushes to a connection opened by the same signed-in user as the query; any other `connectionId` is ignored (logged as `ws_connection_not_owned`), and you get the result by polling as if you'd sent none.
 
-**The `connectionId` is optional.** If omitted, the API behaves exactly as before — async requests return 202 and you poll. Include it only when you want push delivery.
+**The `connectionId` is optional.** Without one, async requests return 202 and you poll. Include it only when you want push delivery.
 
 ## Streaming tokens (simple-rag)
 
@@ -87,14 +88,18 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 - **Human review or the judge off** for the use case. Low-scoring answers then go to users, not reviewers
 - **A `connectionId`** in the POST body:
 ```bash
-curl -X POST "https://{API_ENDPOINT}/query?useCaseId=policy-assistant" \
-  -d '{ "query": "...", "connectionId": "abc123def456" }'
+curl -X POST "${API}/query?useCaseId=my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "A question your documents answer", "connectionId": "abc123def456"}'
 ```
 
-For example, this use case keeps the judge but turns human review off:
+For example, this turns streaming on for a registered use case, keeping the judge but turning human review off, with an administrator's token:
 ```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -d '{ "useCaseId": "policy-assistant", "runtime": "simple-rag", "allowedGroups": ["*"], "enableStreaming": true, "enableHitlEscalation": false, ... }'
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"enableStreaming": true, "enableHitlEscalation": false}'
 ```
 
 Token chunks arrive on the WebSocket connection as the model generates them, followed by the final result:
@@ -102,12 +107,12 @@ Token chunks arrive on the WebSocket connection as the model generates them, fol
 { "type": "chunk",  "text": "The annual " }
 { "type": "chunk",  "text": "leave policy..." }
 { "type": "done",   "inputTokens": 512, "outputTokens": 128 }
-{ "requestId": "uuid", "useCaseId": "policy-assistant", "answer": "...", "sources": ["..."], "judged": true, "judgeScore": 4, ... }
+{ "requestId": "uuid", "useCaseId": "my-use-case", "answer": "...", "sources": ["..."], "judged": true, "judgeScore": 4, ... }
 ```
 
 The last message is the same as the `POST /query` response, and has no `type`. When an answer isn't streamed, it's the only message. If the answer goes to human review, the only message is the review message, without any of the draft:
 ```json
-{ "requestId": "uuid", "useCaseId": "policy-assistant", "sessionId": "...", "status": "ESCALATED", "escalated": true, "answer": "Your question has been escalated for expert review. You will receive a verified answer shortly.", ... }
+{ "requestId": "uuid", "useCaseId": "my-use-case", "sessionId": "...", "status": "ESCALATED", "escalated": true, "answer": "Your question has been escalated for expert review. You will receive a verified answer shortly.", ... }
 ```
 
 If the model fails before any text is sent, the fallback model is tried. If it fails after that, no `done` or `result` message is sent and the `POST /query` request returns an error, so the client should drop the partial answer.

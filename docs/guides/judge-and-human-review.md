@@ -7,14 +7,14 @@ The judge is a second AI model that scores each answer from 1 to 5 before it's d
 | Use case | Judge (`enableLlmJudge`) | Grounding mode (`judgeGroundingMode`) | Confidence threshold (`judgeConfidenceThreshold`) | Why |
 |---|---|---|---|---|
 | `pipeline` whose steps all answer from documents | On | `grounded`, or `coherence` if the last step rewrites the answer | 3–4 | The answer is checked against every step's documents, with the pipeline's own settings |
-| `pipeline` with an agent step that uses more than its knowledge base | Off | — | — | As for that agent on its own, and the judge never sees a middle step's answer. As there, `coherence` is the alternative |
+| `pipeline` with an agent step that uses more than its knowledge base | Off | — | — | Facts from the agent step's other tools never reach the judge, so a correct answer is scored as unsupported, and the judge never sees a middle step's answer. To keep a check that answers are relevant and consistent, turn the judge on with `coherence` instead |
 | `simple-rag` answering from documents (e.g. HR, policy) | On | `grounded` | 4 | Every claim can be checked against the documents retrieval found |
 | `simple-rag` in a regulated area (e.g. legal, compliance) | On | `grounded` | 5 | Only fully supported answers reach the user; the rest go to human review |
 | `simple-rag` that also draws on the model's own knowledge (e.g. general Q&A) | On | `coherence` | 3 | Not every claim can come from documents, so the judge checks the answer is relevant and consistent |
-| `strands` agent that uses other tools, live data or the model's own knowledge | Off | — | — | In `grounded` mode, facts from its other tools never reach the judge, so a correct answer is scored as unsupported and sent to human review, and any action the agent took has already happened before the judge reads the answer. To keep a check that its answers are relevant and consistent, turn the judge on with `coherence` instead |
-| `strands` agent whose only source is its knowledge base search | On | `grounded` | 3 | Its search results reach the judge, so its answers can be checked |
+| `strands` or `managed-agent` agent that uses other tools, live data or the model's own knowledge | Off | — | — | In `grounded` mode, facts from its other tools never reach the judge, so a correct answer is scored as unsupported and sent to human review, and any action the agent took has already happened before the judge reads the answer. To keep a check that its answers are relevant and consistent, turn the judge on with `coherence` instead |
+| `strands` or `managed-agent` agent whose only source is its knowledge base search | On | `grounded` | 3 | Its search results reach the judge, so its answers can be checked |
 
-Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems. How a pipeline is judged is covered in [building a `pipeline` use case](building-pipelines.md). The sections below explain each setting.
+Whether an agent does the right thing belongs in the agent's own design and testing, including approval steps in its framework if it changes other systems. How a pipeline is judged is covered in [how a pipeline is judged](building-pipelines.md#how-a-pipeline-is-judged). The sections below explain each setting.
 
 ## Turning the judge on and off
 
@@ -25,9 +25,11 @@ It's on by default for every use case, agents included.
 | One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request. For a use case defined in CDK, set `enableLlmJudge` on its construct (`SimpleRagUseCase`, `StrandsUseCase` or `MultiAgentPipeline`) instead: a deploy writes the construct's setting back over a change made through the API |
 | The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). It's a master switch: off turns the judge off for every use case, even one that has it on, such as during a judge outage. On leaves each use case's own setting in charge |
 
+For example, to turn it off for one use case, with an administrator's token (sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`) and your use case's ID in place of `my-use-case`:
+
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/my-agent \
-  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
   -d '{"enableLlmJudge": false}'
 ```
 
@@ -133,12 +135,13 @@ The user is then told an expert will review the answer, instead of getting it. T
 
 ## Per-use-case judge prompts
 
-For specialised domains, create a custom judge prompt in Bedrock Prompt Management:
+For specialised domains, create a custom judge prompt in Bedrock Prompt Management, then point the use case at it, with your prompt's ID and version:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/legal-review \
-  -H "Authorization: Bearer {TOKEN}" \
-  -d '{"judgePromptId": "WXYZ5678IJKL", "judgePromptVersion": "2", "judgeConfidenceThreshold": 5}'
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"judgePromptId": "YOURPROMPTID", "judgePromptVersion": "2", "judgeConfidenceThreshold": 5}'
 ```
 
 The variables `{{useCaseId}}` and `{{groundingMode}}` (`grounded` or `coherence`) are available in judge prompts for context.

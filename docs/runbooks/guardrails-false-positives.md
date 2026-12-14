@@ -7,6 +7,7 @@ Bedrock Guardrails sit between the platform and the Bedrock model. They can bloc
 The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages.
 
 Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
+- **Competitor blocking** — blocks positive promotion or recommendation of the names in `competitorNames`
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
 - **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
@@ -21,6 +22,8 @@ Set these once per terminal, from the repository root in the virtual environment
 export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
+
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
 
 The router logs guardrail blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`:
 
@@ -46,7 +49,7 @@ A legitimate query is being matched to a denied topic.
 
 **Fix options:**
 
-1. **Narrow the topic definition** — update the topic description in Bedrock Guardrails console to be more specific. Topic descriptions guide the semantic matching.
+1. **Narrow the topic** — each entry in `guardrail.deniedTopics` becomes a topic defined as "Requests related to *(entry)*", so make the entry more specific, such as "legal advice on litigation" in place of "legal advice", and redeploy the Security stack. Don't edit the topic in the Bedrock console: the next deploy writes it back.
 
 2. **Remove the topic** — if the denied topic is not relevant to this deployment:
    ```json
@@ -58,9 +61,10 @@ A legitimate query is being matched to a denied topic.
 
 3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
    ```bash
-   curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
-     -H "Authorization: Bearer {TOKEN}" \
-     -d '{"guardrailId": "alternative-guardrail-id"}'
+   curl -X PUT "${API}/registry/my-use-case" \
+     -H "Authorization: Bearer ${TOKEN}" \
+     -H "Content-Type: application/json" \
+     -d '{"guardrailId": "your-other-guardrail-id"}'
    ```
 
 ---
@@ -135,7 +139,7 @@ Redeploy the security stack after any guardrail config change.
 A short reply such as "Yes, please" is blocked, but the same text is allowed on its own. The guardrail may be checking the assistant's earlier replies as if the user had written them: Bedrock checks every message in a call unless some are marked with `guardContent`.
 
 - **`simple-rag`, the shared Strands container and managed agents** check only the user's messages as input. A managed agent's blocks are in the `<appName>-agent-dispatcher` logs as `managed_agent_guardrail_intervened`, with `source=INPUT` or `source=OUTPUT` and `policies=`, which names each policy that acted and what it did, such as `content:MISCONDUCT=BLOCKED`, `topic:denied-topic-0=BLOCKED` or `pii:EMAIL=ANONYMIZED`, never the text it matched. `managed_agent_guardrail_failed` means a check couldn't be made, so the request failed.
-- **An agent Lambda of your own** must mark the user's messages itself: see the handler contract in [Building agents](../guides/building-agents.md#building-a-strands-use-case).
+- **An agent Lambda of your own** must mark the user's messages itself: see the handler contract in [Building use cases — agents](../guides/building-agents.md#building-a-strands-use-case).
 
 Don't mark only the newest message. Personal details in earlier ones would reach the model unhidden, and an attack in one wouldn't be caught.
 

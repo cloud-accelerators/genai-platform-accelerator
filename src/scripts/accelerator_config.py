@@ -19,7 +19,8 @@ That sets ENV (the environment), REGION, APP (the appName, which starts every
 resource name, such as ${APP}-metrics), STACK (the start of every stack name,
 such as ${STACK}Orchestration-${ENV}) and ACCOUNT (the account your AWS
 credentials are for, which bucket names include). Without working credentials
-it leaves ACCOUNT out and says so.
+it leaves ACCOUNT out and says so. It also exports AWS_REGION as REGION, so
+AWS CLI commands without --region go to the deployment's Region.
 """
 
 import argparse
@@ -98,7 +99,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Print a deployment's Region, or the docs' shell variables.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
     parser.add_argument("--shell", action="store_true",
-                        help="print ENV, REGION, APP, STACK and ACCOUNT as shell assignments, for eval")
+                        help="print ENV, REGION, APP, STACK and ACCOUNT as shell assignments, and export AWS_REGION, for eval")
     args = parser.parse_args()
     try:
         config = load_config(args.env)
@@ -110,6 +111,7 @@ def main() -> None:
             print("ACCOUNT not set: no working AWS credentials (sign in, then run this again)", file=sys.stderr)
         for name, value in shell_variables(config, args.env, account).items():
             print(f"{name}={shlex.quote(value)}")
+        print(f"export AWS_REGION={shlex.quote(config['region'])}")
     else:
         print(config["region"])
 

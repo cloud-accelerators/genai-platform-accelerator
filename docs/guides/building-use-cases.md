@@ -1,17 +1,31 @@
 # Building use cases
 
-This guide picks up once the platform is deployed ([Getting started](../../README.md#-getting-started)). It covers registering a use case, naming it and choosing who can ask it, building a `simple-rag` use case, and updating or removing one. For the settings it refers to, see the [configuration reference](../configuration.md). The rest of building a use case has pages of its own:
+This guide picks up once the platform is deployed ([Getting started](../../README.md#-getting-started)). A use case is one assistant: its runtime, instructions, documents and settings, registered in the platform's registry. This page covers what every use case has in common: the ways to register one, choosing its model, naming it, choosing who can ask it, and updating or removing it. For the settings it refers to, see the [configuration reference](../configuration.md); every field a use case can have is in [Use case fields](../use-case-fields.md).
 
-| Page | Covers |
-|---|---|
-| [Building agents](building-agents.md) | `strands` and `managed-agent` use cases, their tools, and designing agents whose tools change things |
-| [Building pipelines](building-pipelines.md) | Chaining use cases one after another, and how a pipeline is judged |
-| [CDK constructs](cdk-constructs.md) | Defining use cases in CDK, beside the platform's stacks |
-| [Cost budgets](cost-budgets.md) | Daily token budgets for the deployment, each user and each use case, and sizing them |
-| [Documents and knowledge indexes](documents-and-knowledge-indexes.md) | The document types each vector store reads, knowledge indexes and sharing them, keyword search and reranking |
-| [Prompt management](prompt-management.md) | Versioned prompts in Bedrock Prompt Management, and testing a version before promoting it |
-| [Real-time results](real-time-results.md) | WebSocket push of agent answers, and streaming `simple-rag` answers |
-| [The judge and human review](judge-and-human-review.md) | Which judge settings to use, grounding modes, scores, thresholds, human review and judge prompts |
+The examples in these guides, like the admin console below, show how to use the platform; they aren't part of it.
+
+**How to build one:**
+
+1. Choose its runtime by what the assistant has to do ([Choosing a Runtime](choosing-a-runtime.md)).
+2. Follow the guide for that runtime:
+
+   | Runtime | Guide |
+   |---|---|
+   | `managed-agent` | [Building use cases — agents](building-agents.md#building-a-managed-agent-use-case) |
+   | `pipeline` | [Building use cases — pipelines](building-pipelines.md) |
+   | `simple-rag` | [Building use cases — RAG](building-rag-use-cases.md) |
+   | `strands` | [Building use cases — agents](building-agents.md#building-a-strands-use-case) |
+
+3. Then shape it with the guides that apply to any use case. Each one ends with a link to the next, in this order: documents and indexes, the judge, prompts, budgets, real-time results, then CDK:
+
+   | Guide | Covers |
+   |---|---|
+   | [CDK constructs](cdk-constructs.md) | Defining use cases in CDK, beside the platform's stacks |
+   | [Cost budgets](cost-budgets.md) | Daily token budgets for the deployment, each user and each use case, and sizing them |
+   | [Documents and knowledge indexes](documents-and-knowledge-indexes.md) | The document types each vector store reads, knowledge indexes and sharing them, keyword search and reranking |
+   | [Prompt management](prompt-management.md) | Versioned prompts in Bedrock Prompt Management, and testing a version before promoting it |
+   | [Real-time results](real-time-results.md) | WebSocket push of agent answers, and streaming `simple-rag` answers |
+   | [The judge and human review](judge-and-human-review.md) | Which judge settings to use, grounding modes, scores, thresholds, human review and judge prompts |
 
 ---
 
@@ -19,25 +33,35 @@ This guide picks up once the platform is deployed ([Getting started](../../READM
 
 | Approach | When to use |
 |---|---|
-| **Admin console** (the HITL and Admin Portal, the example app in `src/frontend/hitl-review`: Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
-| **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases |
-| **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
+| **A UI**, such as the example admin console (`src/frontend/hitl-review`, Use cases tab) | Trying settings by hand, or giving administrators a form instead of API calls. The example shows every setting with the deployment's defaults, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
+| **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases ([CDK constructs](cdk-constructs.md)) |
+| **REST API** (`POST /registry`) | Quick iteration, runtime updates, scripts, registering agents built outside CDK |
 
-All three write to the same DynamoDB registry table and are interchangeable. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist. Every field a use case can have is listed in [Use case fields](../use-case-fields.md).
+All three write to the same DynamoDB registry table and are interchangeable.
+
+**Building your own UI.** The admin console is a small React app that shows one way to build a UI on the registry API. It runs on your machine and isn't deployed by the platform stacks. Every button it has is an API call any client can make, so you can build your own admin UI, or add use case management to a portal you already have. Sign the administrator in with the deployment's auth mode, then call `GET`, `POST` and `PUT /registry` for the use cases, `POST /registry/{useCaseId}/documents` for an upload address, and the other endpoints in the [API reference](../api-reference.md#endpoints); the API checks the caller's groups on every request, whatever the UI shows. Where this guide says "in the admin console", your own UI does the same through those endpoints. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
 
 ---
 
-## Choosing a runtime
+## Choosing a model
 
-See [Choosing a runtime](choosing-a-runtime.md) for the full comparison table, decision flowchart, and per-runtime detail. This page builds a `simple-rag` use case; [Building agents](building-agents.md) and [Building pipelines](building-pipelines.md) build the others.
+By default all use cases share the platform `bedrockModelId` and its `fallbackModelId`, read from AppConfig, so changing them there moves every use case that hasn't chosen its own, with no deploy. You can override them per use case with the `modelId` and `fallbackModelId` registry fields, or in the admin console by unticking **Use the default models**; setting them back to `null`, or ticking the box, returns the use case to the deployment's models. When the deployment sets `allowedModelIds`, a use case can only choose from those models ([configuration](../configuration.md#models)).
 
-**Choosing a model:** by default all use cases share the platform `bedrockModelId` and its `fallbackModelId`, read from AppConfig, so changing them there moves every use case that hasn't chosen its own, with no deploy. You can override them per use case with the `modelId` and `fallbackModelId` registry fields, or in the admin console by unticking **Use the default models**; setting them back to `null`, or ticking the box, returns the use case to the deployment's models. When the deployment sets `allowedModelIds`, a use case can only choose from those models ([configuration](../configuration.md#models)). For Bedrock to send each prompt to the cheaper or the stronger of two models, a `simple-rag` use case's `modelId` can be one of the deployment's prompt routers (`promptRouters`), as `prompt-router:<name>`. Routing is chosen per use case only, never as the deployment's `bedrockModelId` or as any fallback or judge model, and a use case whose router is removed keeps answering with another model. See [Intelligent Prompt Routing](intelligent-prompt-routing.md).
+For Bedrock to send each prompt to the cheaper or the stronger of two models, a `simple-rag` use case's `modelId` can be one of the deployment's prompt routers (`promptRouters`), as `prompt-router:<name>`. Routing is chosen per use case only, never as the deployment's `bedrockModelId` or as any fallback or judge model, and a use case whose router is removed keeps answering with another model. See [Intelligent Prompt Routing](intelligent-prompt-routing.md).
 
 ---
 
 ## Use case naming and identity
 
-Every use case has a `useCaseId`: a short ID such as `policy-assistant`, made of 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. It's used in requests (`/query?useCaseId=policy-assistant`), as its documents' folder in S3 and, unless you set `knowledgeIndexName`, as its knowledge index. It can't be changed, and the registry and the CDK constructs reject an ID that doesn't follow the rule:
+Every use case has a `useCaseId`: a short ID made of 3–63 lowercase letters, numbers or hyphens, starting and ending with a letter or number. It's used in requests (`/query?useCaseId=my-use-case`), as its documents' folder in S3 and, unless you set `knowledgeIndexName`, as its knowledge index. It can't be changed, and the registry and the CDK constructs reject an ID that doesn't follow the rule.
+
+- `useCaseId` — never changes; used in API calls, code references, and S3 document prefixes
+- `displayName` — shown in chat apps' lists of use cases; can be updated freely
+- `description` — shown in chat apps when a conversation starts
+- `category` — a grouping label you choose, such as HR or Finance; stored and returned by the registry, but nothing in the platform uses it
+- `tags` — free-form labels; stored and returned by the registry, but nothing in the platform filters on them
+
+**For example:**
 
 ```json
 {
@@ -49,11 +73,6 @@ Every use case has a `useCaseId`: a short ID such as `policy-assistant`, made of
 }
 ```
 
-- `useCaseId` — never changes; used in API calls, code references, and S3 document prefixes
-- `displayName` — shown in the example chat UI's list of use cases; can be updated freely
-- `category` — a grouping label you choose, such as HR or Finance; stored and returned by the registry, but nothing in the platform uses it yet
-- `tags` — free-form; used for filtering in the registry list endpoint
-
 ### Who can ask it
 
 Every use case says who may ask it in `allowedGroups`, and it's required, so a use case is open only when you say so:
@@ -61,72 +80,9 @@ Every use case says who may ask it in `allowedGroups`, and it's required, so a u
 | `allowedGroups` | Who may ask it |
 |---|---|
 | `["*"]` | Everyone signed in |
-| `["hr-staff", "hr-managers"]` | Members of at least one of the groups |
+| A list of groups, such as `["hr-staff", "hr-managers"]` | Members of at least one of the groups |
 
 Anyone else doesn't see the use case listed and is refused if they ask it, before any work is done on the question, so not even a cached answer reaches them. Administrators aren't let in by their role: to try a use case limited to `hr-staff`, add yourself to `hr-staff`. A pipeline also checks every step, so to ask it, a caller needs access to the pipeline and to each use case it runs. The groups are Cognito groups, or your identity provider's groups or app roles with `oidc` ([creating them](../runbooks/managing-users.md#groups-for-use-case-access)). In the admin console, it's the **Access** section of the form. An agent in the shared Strands container also says which tools it may use, in `allowedTools` ([MCP tools](building-agents.md#building-a-strands-use-case)); in the console, **Tools** in the **Agent** section.
-
----
-
-## Building a `simple-rag` use case
-
-**1. Prepare your documents**
-
-```bash
-eval "$(python src/scripts/accelerator_config.py dev --shell)"
-aws s3 cp ./hr-docs/ \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/ \
-  --recursive
-```
-
-The ingestion Lambda triggers automatically on upload — it chunks, embeds (Titan Embed Text v2), and indexes into the configured vector store.
-
-The file types it can read depend on the use case's vector store ([document types](documents-and-knowledge-indexes.md#document-types)). Check ingestion status in the `<appName>-ingestion` DynamoDB table or use `/troubleshoot-ingestion`.
-
-**2. Write your system prompt**
-
-For RAG-only use cases, explicitly constrain the model to the documents:
-
-```
-You are a trusted HR assistant for Acme Corp.
-Answer questions only using the provided HR policy documents.
-If the answer is not in the documents, say clearly "I don't have that information in the current policy documents."
-Always cite the source document for every claim you make.
-Do not speculate, infer, or use general knowledge — only what is in the provided sources.
-```
-
-Write it as if users can read it: a user can talk the model into repeating its instructions. Keep secrets, internal names and rules users mustn't see out of it, and enforce a rule that matters in code, not in the prompt.
-
-**3. Choose a prompt storage approach**
-
-| Approach | When to use |
-|---|---|
-| Bedrock Prompt Management (`promptId`) | Production use cases — versioned, variable substitution, update without code deploy |
-| Inline `systemPrompt` in registry | Simple prompts, getting started, no versioning needed |
-
-Versions, variables and testing a version before promoting it are in [Prompt management](prompt-management.md).
-
-**4. Register the use case**
-
-```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "useCaseId": "policy-assistant",
-    "displayName": "HR Policy Assistant",
-    "description": "Answers questions about HR policies and annual leave",
-    "category": "HR",
-    "runtime": "simple-rag",
-    "allowedGroups": ["hr-staff"],
-    "knowledgeIndexName": "policy-assistant",
-    "promptId": "ABCD1234EFGH",
-    "promptVersion": "1",
-    "judgeConfidenceThreshold": 4,
-    "judgeGroundingMode": "grounded",
-    "enableSemanticCache": true,
-    "dailyTokenBudget": 500000
-  }'
-```
 
 ---
 
@@ -170,4 +126,4 @@ Its reviews and their decisions are kept, and its audit records until they expir
 
 ---
 
-**Next:** upload the use case's documents, and decide how its searches find them: [Documents and knowledge indexes](documents-and-knowledge-indexes.md).
+**Next:** choose the use case's runtime by what the assistant has to do: [Choosing a Runtime](choosing-a-runtime.md).

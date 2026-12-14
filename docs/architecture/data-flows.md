@@ -11,9 +11,9 @@ flowchart LR
     Upload(["S3 upload\ns3://{appName}-knowledge-{acct}-{region}\n/documents/{useCaseId}/file.pdf"])
 
     subgraph ingestion ["ingestion Lambda"]
-        Extract["Extract text\n(pypdf / Textract)"]
+        Extract["Extract text\n(PDF text, or Textract for scans;\nWord, HTML, CSV, text)"]
         Chunk["Sentence-boundary chunking\n(semantic coherence preserved)"]
-        Embed["Embed each chunk\n(Bedrock Titan)"]
+        Embed["Embed each chunk\n(embeddingModelId)"]
     end
 
     VS[("S3 Vectors or OpenSearch Serverless\nthe use case's index\n(knowledgeIndexName)")]
@@ -47,7 +47,7 @@ flowchart TB
     end
 
     subgraph retrieval ["Retrieval (inbound-rag)"]
-        EmbedQ["Embed query\n(Bedrock Titan)"]
+        EmbedQ["Embed query\n(embeddingModelId)"]
         KNN["Use case's backend\n(S3 Vectors, OpenSearch Serverless kNN\nor Bedrock KB Retrieve)\ntop-k chunks · knowledgeIndexName"]
     end
 
@@ -115,8 +115,8 @@ flowchart TB
     S3Ev -->|"S3 ObjectCreated → SQS\n→ ingestion Lambda"| Choose
 
     subgraph own ["Accelerator-managed index"]
-        Chunk["extract · chunk · embed\nBedrock Titan Embed Text v2"]
-        S3V["S3VectorStore\nS3 Vectors query_vectors\ntop-K ≤ 100 · cosine only\npay-per-query — no minimum cost"]
+        Chunk["extract · chunk · embed\n(embeddingModelId)"]
+        S3V["S3VectorStore\nS3 Vectors query_vectors\ntop-K ≤ 100 · cosine\npay-per-query — no minimum cost"]
         OS["OpenSearchVectorStore\nAOSS kNN — HNSW index\nany top-K · all distance metrics\n~$350/month minimum OCU cost"]
         Chunk -->|"s3vectors (default)"| S3V
         Chunk -->|"opensearch"| OS

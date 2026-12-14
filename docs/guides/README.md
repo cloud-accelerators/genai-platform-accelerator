@@ -14,9 +14,10 @@ How to deploy and test the platform, build on it and run it. Each guide explains
 | [Running on OpenSearch Serverless](opensearch-serverless.md) | Switching a deployment to OpenSearch Serverless or back, checking its indexes and documents, and looking after a collection you can only reach from inside the VPC |
 | [Sign-in and Access](sign-in-and-access.md) | Choosing how callers sign in (`authMode`), and setting up administrators, reviewers and who may ask each use case |
 | **Building use cases** | |
-| [Building agents](building-agents.md) | Building a `strands` or `managed-agent` use case, giving it tools, and designing agents whose tools change things |
-| [Building pipelines](building-pipelines.md) | Chaining use cases one after another, and how a pipeline is judged |
-| [Building use cases](building-use-cases.md) | Registering a use case, naming it and choosing who can ask it, building a `simple-rag` one, and updating or removing it |
+| [Building use cases](building-use-cases.md) | Starting here: the steps to build any use case and which page covers each runtime, registering, choosing a model, naming, who can ask it, and updating or removing one |
+| [Building use cases — agents](building-agents.md) | Building a `strands` or `managed-agent` use case, giving it tools, and designing agents whose tools change things |
+| [Building use cases — pipelines](building-pipelines.md) | Chaining use cases one after another, and how a pipeline is judged |
+| [Building use cases — RAG](building-rag-use-cases.md) | Building a `simple-rag` use case that answers from your documents: its instructions, registering it, uploading its documents and asking it |
 | [CDK constructs](cdk-constructs.md) | Defining use cases in CDK, beside the platform's stacks |
 | [Choosing a Runtime](choosing-a-runtime.md) | Deciding between `simple-rag`, `strands`, `managed-agent` and `pipeline` for a use case |
 | [Connecting an MCP server](connecting-an-mcp-server.md) | Building an MCP server for agents to call, or connecting one that another team or a supplier runs |
