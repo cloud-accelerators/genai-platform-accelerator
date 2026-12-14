@@ -1,4 +1,4 @@
-# Building RAG use cases
+# Building use cases — RAG
 
 This guide picks up once you've chosen `simple-rag` for a use case ([Choosing a Runtime](choosing-a-runtime.md)): an assistant that answers from documents you upload. It covers writing the use case's instructions, registering it, uploading its documents and asking it a question. Naming a use case and choosing who can ask it work as for any use case ([Building use cases](building-use-cases.md)), and every field it can have is in [Use case fields](../use-case-fields.md).
 

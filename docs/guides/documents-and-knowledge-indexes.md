@@ -1,6 +1,6 @@
 # Documents and knowledge indexes
 
-This guide picks up once a use case is registered on its runtime's page ([Building RAG use cases](building-rag-use-cases.md), [Building agents](building-agents.md)). It covers the document types each vector store reads, where a use case's documents are kept and searched, sharing and changing an index, and the two ways to improve what a search finds: keyword search and reranking. Choosing the deployment's vector store is in [Choosing a Vector Store](choosing-a-vector-store.md).
+This guide picks up once a use case is registered on its runtime's page ([Building use cases — RAG](building-rag-use-cases.md), [Building use cases — agents](building-agents.md)). It covers the document types each vector store reads, where a use case's documents are kept and searched, sharing and changing an index, and the two ways to improve what a search finds: keyword search and reranking. Choosing the deployment's vector store is in [Choosing a Vector Store](choosing-a-vector-store.md).
 
 ---
 

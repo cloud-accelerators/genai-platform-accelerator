@@ -9,10 +9,10 @@ This guide picks up once the platform is deployed ([Getting started](../../READM
 
    | Runtime | Page |
    |---|---|
-   | `managed-agent` | [Building agents](building-agents.md#building-a-managed-agent-use-case) |
-   | `pipeline` | [Building pipelines](building-pipelines.md) |
-   | `simple-rag` | [Building RAG use cases](building-rag-use-cases.md) |
-   | `strands` | [Building agents](building-agents.md#building-a-strands-use-case) |
+   | `managed-agent` | [Building use cases — agents](building-agents.md#building-a-managed-agent-use-case) |
+   | `pipeline` | [Building use cases — pipelines](building-pipelines.md) |
+   | `simple-rag` | [Building use cases — RAG](building-rag-use-cases.md) |
+   | `strands` | [Building use cases — agents](building-agents.md#building-a-strands-use-case) |
 
 3. Then shape it with the pages that apply to any use case. Each one ends with a link to the next, in this order: documents and indexes, the judge, prompts, budgets, real-time results, then CDK:
 

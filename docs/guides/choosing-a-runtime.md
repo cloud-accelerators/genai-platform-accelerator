@@ -183,4 +183,4 @@ Valid values for `runtime`: `managed-agent`, `pipeline`, `simple-rag`, `strands`
 
 ---
 
-**Next:** build the use case on its runtime's page: [Building RAG use cases](building-rag-use-cases.md) for `simple-rag`, [Building agents](building-agents.md) for `strands` and `managed-agent`, or [Building pipelines](building-pipelines.md) for `pipeline`.
+**Next:** build the use case on its runtime's page: [Building use cases — RAG](building-rag-use-cases.md) for `simple-rag`, [Building use cases — agents](building-agents.md) for `strands` and `managed-agent`, or [Building use cases — pipelines](building-pipelines.md) for `pipeline`.

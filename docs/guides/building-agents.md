@@ -1,4 +1,4 @@
-# Building agents
+# Building use cases — agents
 
 This guide picks up once you've chosen `strands` or `managed-agent` for a use case ([Choosing a Runtime](choosing-a-runtime.md)). It covers building each, and designing agents whose tools change things. Registering, naming and access work as for any use case ([Building use cases](building-use-cases.md)).
 
@@ -172,4 +172,4 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 
 ---
 
-**Next:** to run agents and other use cases one after another, [Building pipelines](building-pipelines.md). Otherwise, decide how the agent's document search finds its documents: [Documents and knowledge indexes](documents-and-knowledge-indexes.md). The judge settings that suit an agent are in [which settings to use](judge-and-human-review.md#which-settings-to-use).
+**Next:** to run agents and other use cases one after another, [Building use cases — pipelines](building-pipelines.md). Otherwise, decide how the agent's document search finds its documents: [Documents and knowledge indexes](documents-and-knowledge-indexes.md). The judge settings that suit an agent are in [which settings to use](judge-and-human-review.md#which-settings-to-use).

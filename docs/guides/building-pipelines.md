@@ -1,6 +1,6 @@
-# Building pipelines
+# Building use cases — pipelines
 
-This guide picks up once the use cases a pipeline runs are registered on their runtimes' pages ([Building RAG use cases](building-rag-use-cases.md), [Building agents](building-agents.md)). Registering, naming and access work as for any use case ([Building use cases](building-use-cases.md)).
+This guide picks up once the use cases a pipeline runs are registered on their runtimes' pages ([Building use cases — RAG](building-rag-use-cases.md), [Building use cases — agents](building-agents.md)). Registering, naming and access work as for any use case ([Building use cases](building-use-cases.md)).
 
 A pipeline chains multiple use cases sequentially. Each step receives the original query plus the accumulated output from previous steps as context.
 
