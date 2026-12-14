@@ -55,6 +55,73 @@ flowchart TD
 
 ---
 
+## managed-agent
+
+An agent defined entirely by its registry settings: instructions, model, documents and guardrail. It runs on the deployment's AgentCore Harness, which AWS manages, so there's no code or container to write ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md)). Registering one creates no AWS resources.
+
+**Guardrail:** agent-dispatcher checks every user message before the agent runs, hiding personal details, and the answer before it's returned. If either check can't be made, the request fails. The model's text between tool calls isn't checked, so **a tool may already have acted when the guardrail blocks the answer**. Tools that change anything need [their own safeguards](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user), on every agent runtime ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md#why-agent-dispatcher-applies-the-guardrail)).
+
+```
+runtime-router → SFN StartExecution → 202
+  SFN: agent-dispatcher
+    → ApplyGuardrail on every user message
+    → AgentCore Harness (one per deployment; the use case's settings go with every call)
+    ↔ search_documents tool, run by agent-dispatcher through inbound-rag
+    → ApplyGuardrail on the answer
+    → result with the passages it used
+  SFN: async-postprocessor
+    → <appName>-async-results DDB (TTL 24 h)
+    → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
+```
+
+**Choose managed-agent when:**
+- You want an agent that decides when and what to search, without writing or deploying any code
+- You're moving off Bedrock Agents and want a configuration-driven equivalent
+
+**Compared with `strands`:**
+
+| | `managed-agent` | `strands` |
+|---|---|---|
+| **Deployment setting** | `managedAgentRuntime` (default `true`); set `false` in a Region without AgentCore Harness | Always deployed |
+| **History and memory** | The conversation's earlier turns and the user's long-term memories, sent by the platform; the harness keeps neither | The same, read by the container |
+| **LLM judge** | Can be on, since it returns the passages it used; agents usually turn it off | Can be on; agents usually turn it off |
+| **Sources returned** | Yes: every passage its search returned | Yes |
+| **Tools** | Document search, plus the deployment's AgentCore Gateway targets that `allowedTools` names, which the harness calls itself. An MCP server is used through the Gateway, as one of its MCP server targets; `mcpServers` can't be named directly | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
+| **Typical latency** | About 6 s of start-up, plus the agent's turns | 10–120 s |
+| **What you write** | Settings only | Settings, or your own agent code in a Lambda |
+| **Where it runs** | AgentCore Harness, managed by AWS. Each request gets a new session, stopped when it ends | The shared Strands container on AgentCore Runtime, or your own Lambda |
+
+---
+
+## pipeline
+
+**`pipeline` is the Accelerator's prompt chaining mechanism.** Each step is an independently registered use case; the executor chains them in order, passing each step's output as grounding context to the next — research → analysis → summary being the canonical pattern.
+
+The router fires the same Agent Execution SFN used by `strands`, and returns 202. The SFN's `agent-dispatcher` task invokes the `pipeline-executor` Lambda, which runs each step in sequence — invoking each step's runtime directly (not via the router): its Lambda, the shared AgentCore container for a `strands` step without its own agent Lambda, or `agent-dispatcher` for a `managed-agent` step — and passing its output as context to the next step. `async-postprocessor` validates and stores the final result, delivered via WebSocket push or polling.
+
+```
+runtime-router → SFN StartExecution → 202
+  SFN: agent-dispatcher → pipeline-executor
+    → step 1 use case (simple-rag, strands or managed-agent)
+    → step 2 use case (simple-rag, strands or managed-agent, receives step 1 output)
+    → ... → final step result
+  SFN: async-postprocessor
+    → llm-judge (final step's answer, every step's chunks, the pipeline's settings)
+    → <appName>-async-results DDB (TTL 24 h)
+    → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
+```
+
+**Choose pipeline when:**
+- The task naturally decomposes into sequential stages where each stage builds on the previous (research → analysis → summary)
+- Different stages need different knowledge indexes or system prompts
+- You want to mix runtimes per stage — e.g. `simple-rag` for retrieval steps and `strands` for the synthesis step
+
+**Note:** each step receives the original query, the earlier steps' answers and the pipeline conversation's earlier turns. Steps don't share a session of their own: a step sees the conversation the user is having with the pipeline, not one with the step's use case.
+
+**How a step receives earlier answers.** A `simple-rag` step gets the user's question unchanged, and the earlier steps' answers and its own task as context alongside its retrieved documents. Only the question, and the user's earlier messages in the conversation, go to the guardrail as user input; sent as part of the question, the platform's step instructions were blocked by the guardrail's prompt-attack filter. `strands` and `managed-agent` steps get them appended to the question, so the same filter can block them. If the guardrail blocks any step, the pipeline stops and returns the blocked message, which isn't judged, escalated, cached or saved to history.
+
+---
+
 ## simple-rag
 
 The Accelerator owns the full pipeline. The router calls `simple-rag` inline and returns a complete answer in the HTTP response.
@@ -105,73 +172,6 @@ runtime-router → SFN StartExecution → 202
 **Why async only?** A Strands agent runs an open-ended multi-step loop — tool calls, memory lookups, multiple Bedrock invocations — whose total duration is unpredictable. It cannot reliably complete within API Gateway's 29-second timeout, so Step Functions async is required.
 
 **Note:** a `strands` agent searches the same knowledge index as any use case: in S3 Vectors, OpenSearch Serverless or a Bedrock Knowledge Base. Documents uploaded to the Accelerator's S3 prefix are available to the Strands agent.
-
----
-
-## pipeline
-
-**`pipeline` is the Accelerator's prompt chaining mechanism.** Each step is an independently registered use case; the executor chains them in order, passing each step's output as grounding context to the next — research → analysis → summary being the canonical pattern.
-
-The router fires the same Agent Execution SFN used by `strands`, and returns 202. The SFN's `agent-dispatcher` task invokes the `pipeline-executor` Lambda, which runs each step in sequence — invoking each step's runtime directly (not via the router): its Lambda, the shared AgentCore container for a `strands` step without its own agent Lambda, or `agent-dispatcher` for a `managed-agent` step — and passing its output as context to the next step. `async-postprocessor` validates and stores the final result, delivered via WebSocket push or polling.
-
-```
-runtime-router → SFN StartExecution → 202
-  SFN: agent-dispatcher → pipeline-executor
-    → step 1 use case (simple-rag, strands or managed-agent)
-    → step 2 use case (simple-rag, strands or managed-agent, receives step 1 output)
-    → ... → final step result
-  SFN: async-postprocessor
-    → llm-judge (final step's answer, every step's chunks, the pipeline's settings)
-    → <appName>-async-results DDB (TTL 24 h)
-    → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
-```
-
-**Choose pipeline when:**
-- The task naturally decomposes into sequential stages where each stage builds on the previous (research → analysis → summary)
-- Different stages need different knowledge indexes or system prompts
-- You want to mix runtimes per stage — e.g. `simple-rag` for retrieval steps and `strands` for the synthesis step
-
-**Note:** each step receives the original query, the earlier steps' answers and the pipeline conversation's earlier turns. Steps don't share a session of their own: a step sees the conversation the user is having with the pipeline, not one with the step's use case.
-
-**How a step receives earlier answers.** A `simple-rag` step gets the user's question unchanged, and the earlier steps' answers and its own task as context alongside its retrieved documents. Only the question, and the user's earlier messages in the conversation, go to the guardrail as user input; sent as part of the question, the platform's step instructions were blocked by the guardrail's prompt-attack filter. `strands` and `managed-agent` steps get them appended to the question, so the same filter can block them. If the guardrail blocks any step, the pipeline stops and returns the blocked message, which isn't judged, escalated, cached or saved to history.
-
----
-
-## managed-agent
-
-An agent defined entirely by its registry settings: instructions, model, documents and guardrail. It runs on the deployment's AgentCore Harness, which AWS manages, so there's no code or container to write ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md)). Registering one creates no AWS resources.
-
-**Guardrail:** agent-dispatcher checks every user message before the agent runs, hiding personal details, and the answer before it's returned. If either check can't be made, the request fails. The model's text between tool calls isn't checked, so **a tool may already have acted when the guardrail blocks the answer**. Tools that change anything need [their own safeguards](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user), on every agent runtime ([ADR-024](../architecture/adr/ADR-024-managed-agent-runtime.md#why-agent-dispatcher-applies-the-guardrail)).
-
-```
-runtime-router → SFN StartExecution → 202
-  SFN: agent-dispatcher
-    → ApplyGuardrail on every user message
-    → AgentCore Harness (one per deployment; the use case's settings go with every call)
-    ↔ search_documents tool, run by agent-dispatcher through inbound-rag
-    → ApplyGuardrail on the answer
-    → result with the passages it used
-  SFN: async-postprocessor
-    → <appName>-async-results DDB (TTL 24 h)
-    → WebSocket push (if connectionId present) OR client polls GET /query/{requestId}
-```
-
-**Choose managed-agent when:**
-- You want an agent that decides when and what to search, without writing or deploying any code
-- You're moving off Bedrock Agents and want a configuration-driven equivalent
-
-**Compared with `strands`:**
-
-| | `managed-agent` | `strands` |
-|---|---|---|
-| **Deployment setting** | `managedAgentRuntime` (default `true`); set `false` in a Region without AgentCore Harness | Always deployed |
-| **History and memory** | The conversation's earlier turns and the user's long-term memories, sent by the platform; the harness keeps neither | The same, read by the container |
-| **LLM judge** | Can be on, since it returns the passages it used; agents usually turn it off | Can be on; agents usually turn it off |
-| **Sources returned** | Yes: every passage its search returned | Yes |
-| **Tools** | Document search, plus the deployment's AgentCore Gateway targets that `allowedTools` names, which the harness calls itself. An MCP server is used through the Gateway, as one of its MCP server targets; `mcpServers` can't be named directly | Document search, plus the deployment's Gateway targets and MCP servers that `allowedTools` names, or your own Python tools |
-| **Typical latency** | About 6 s of start-up, plus the agent's turns | 10–120 s |
-| **What you write** | Settings only | Settings, or your own agent code in a Lambda |
-| **Where it runs** | AgentCore Harness, managed by AWS. Each request gets a new session, stopped when it ends | The shared Strands container on AgentCore Runtime, or your own Lambda |
 
 ---
 
