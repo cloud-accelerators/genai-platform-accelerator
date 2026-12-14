@@ -21,7 +21,7 @@ To add it:
 - Add it to the admin console: `RUNTIMES` in `src/frontend/hitl-review/src/types.ts`, and the settings each runtime shows in `useCaseFields.ts`
 - Add it to the `runtime` row and "Which runtimes use each setting" in `docs/use-case-fields.md`, and its judge and cache settings to "Which settings to use" in `docs/guides/judge-and-human-review.md`
 - Add a system test, `src/tests/system/runtimes/test_{name}.py`, and an example use case for it in the UseCases stack (`src/infra/lib/stacks/use-cases.ts`), which has one per runtime
-- Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and the guide that builds it (`docs/guides/building-agents.md` for an agent, or `building-use-cases.md`), and the `add-use-case` skill's runtime list
+- Update `README.md`, `CLAUDE.md`, `docs/guides/choosing-a-runtime.md` (comparison table and decision guide) and the guide that builds it (`docs/guides/building-agents.md` for an agent, or a new `building-<runtime>.md` beside `building-rag-use-cases.md` and `building-pipelines.md`, with its row in the runtime table of `building-use-cases.md`, in `choosing-a-runtime.md`'s Next link and in `docs/guides/README.md`), and the `add-use-case` skill's runtime list
 - A new runtime is an architecture decision — write an ADR in `docs/architecture/adr/`
 
 ## Standard contract — every runtime MUST follow this

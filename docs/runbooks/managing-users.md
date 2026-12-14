@@ -180,8 +180,8 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 
 | Data | After `DELETE /sessions/{sessionId}` | Otherwise kept for |
 |---|---|---|
-| A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90-day expiry, as above |
-| AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers, but logs from before that setting can | Kept | `logRetentionDays`, 90 days by default |
+| A memory AgentCore was still extracting when the request arrived, a few minutes after the last question | Missed; send the request again a few minutes later | 90 days |
+| AgentCore logs: the Strands container's and the managed-agent harness's. They're set not to hold questions or answers | Kept | `logRetentionDays`, 90 days by default |
 | AgentCore Memory events: the session's questions and answers | Deleted | 90 days |
 | Async results of agent and pipeline answers | Kept | 24 hours |
 | Audit records (`<appName>-metrics`): the question and answer of each request, unless `enablePiiScrubbing` removes the personal data it detects first, or stores `[SCRUB_FAILED]` if it can't check the text | Kept | 90 days |

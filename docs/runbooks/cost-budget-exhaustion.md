@@ -21,6 +21,8 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+
 Check CloudWatch Logs on the runtime router:
 
 ```bash
@@ -124,8 +126,8 @@ cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 For a specific use case hitting its per-use-case limit, update the registry:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"dailyTokenBudget": 1000000}'
 ```

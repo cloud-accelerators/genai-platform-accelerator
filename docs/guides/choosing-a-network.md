@@ -62,15 +62,13 @@ With `public`, Lambda traffic to AWS services goes over the services' public end
 
 The [managed-agent harness](../configuration.md#managed-agent-runtime) follows the same setting.
 
-Changing it on a live deployment updates the Runtime and the harness in place. From `false` to `true`, deploy Foundation with Orchestration, since Foundation only exports the AgentCore security group once a stack uses it:
+Changing it on a live deployment updates the Runtime and the harness in place. From `false` to `true`, deploy Foundation with Orchestration, since Foundation only exports the AgentCore security group once a stack uses it. Set the variables first, as in [Switching an existing deployment](#switching-an-existing-deployment):
 
 ```bash
 cd src/infra
 npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
 cd ../..
 ```
-
-Set the variables first, as in [Switching an existing deployment](#switching-an-existing-deployment).
 
 ---
 

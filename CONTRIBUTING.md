@@ -233,7 +233,7 @@ These must happen in the **same commit** as the code change, never after:
 
 **Examples:**
 ```
-feat(strands): add persistent memory store to research-assistant use case
+feat(strands): keep each user's preferences in AgentCore Memory
 fix(cache): write TTL field on every cache put to prevent unbounded growth
 docs(adr): add ADR-012 for WebSocket connectionId UX approach
 refactor(inbound-rag): extract chunk scorer into separate helper function

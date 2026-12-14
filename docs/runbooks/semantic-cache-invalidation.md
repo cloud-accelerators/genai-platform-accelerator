@@ -27,6 +27,8 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+
 Count cached entries per use case namespace:
 
 ```bash
@@ -44,7 +46,7 @@ View specific cached entries for a use case:
 aws dynamodb scan \
   --table-name ${APP}-semantic-cache \
   --filter-expression "namespace = :ns" \
-  --expression-attribute-values '{":ns": {"S": "policy-assistant"}}' \
+  --expression-attribute-values '{":ns": {"S": "my-use-case"}}' \
   --projection-expression "cacheKey, query, #ttl" \
   --expression-attribute-names '{"#ttl": "ttl"}'
 ```
@@ -58,7 +60,7 @@ aws dynamodb scan \
 There is no single-command namespace clear — DynamoDB requires deleting items individually. Use this script:
 
 ```bash
-USE_CASE_ID="policy-assistant"
+USE_CASE_ID="my-use-case"
 TABLE="${APP}-semantic-cache"
 ```
 
@@ -125,8 +127,8 @@ The circuit breaker Lambda picks this up within 15 seconds. Re-enable once the k
 Alternatively, disable for a specific use case via the registry (no AppConfig change needed):
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"enableSemanticCache": false}'
 ```

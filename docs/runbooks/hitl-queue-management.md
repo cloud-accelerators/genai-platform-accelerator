@@ -19,6 +19,8 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+The API commands also need `API` and the `TOKEN` of a reviewer or administrator: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+
 ```bash
 aws dynamodb scan \
   --table-name ${APP}-hitl-queue \
@@ -31,21 +33,23 @@ aws dynamodb scan \
 Or via the API:
 
 ```bash
-curl https://{API_ENDPOINT}/hitl \
-  -H "Authorization: Bearer {TOKEN}"
+curl "${API}/hitl" \
+  -H "Authorization: Bearer ${TOKEN}"
 ```
 
 ---
 
 ## Actioning a review
 
+In the commands below, set `REVIEW_ID` to the review's `reviewId` from the list first.
+
 **Approve** — send the user a verified answer. Leave out `correctedAnswer` to approve the draft as it is, or give the full corrected answer if the draft was wrong; whichever is approved is saved on the review as `correctedAnswer`.
 
 To also add the answer to the knowledge base, so it can help answer other users, include `knowledgeQuestion`: the question as anyone might ask it, without personal details. Check the answer for names and other personal details first. Leave `knowledgeQuestion` out for an answer that's only for this user. If personal details are found, you get a `400` that names their types, and nothing is decided ([what's checked](../api-reference.md#adding-an-answer-to-the-knowledge-base)):
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X PUT "${API}/hitl/${REVIEW_ID}" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "action": "approve",
@@ -58,8 +62,8 @@ curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
 **Reject** — the query shouldn't be answered. Nothing is indexed:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/hitl/{reviewId} \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X PUT "${API}/hitl/${REVIEW_ID}" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"action": "reject", "reviewerNotes": "optional"}'
 ```
@@ -208,8 +212,8 @@ Turning human review off doesn't hold answers back: answers the judge scores bel
 **For maintenance on one use case's documents** (judge scores will be low until it's finished), turn it off for that use case only, so every other use case keeps its review:
 
 ```bash
-curl -X PUT https://{API_ENDPOINT}/registry/policy-assistant \
-  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+curl -X PUT "${API}/registry/my-use-case" \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
   -d '{"enableHitlEscalation": false}'
 ```
 

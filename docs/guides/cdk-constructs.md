@@ -2,11 +2,11 @@
 
 This guide is for defining use cases in CDK, beside the platform's stacks, instead of in the admin console or through the API ([three ways to register a use case](building-use-cases.md#three-ways-to-register-a-use-case)).
 
-Four constructs in [infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the four runtimes: `SimpleRagUseCase`, `StrandsUseCase`, `ManagedAgentUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
+Four constructs in [src/infra/lib/constructs/](../../src/infra/lib/constructs/) wrap the four runtimes: `SimpleRagUseCase`, `StrandsUseCase`, `ManagedAgentUseCase` and `MultiAgentPipeline`. They create the underlying AWS resources and register the use case in DynamoDB in a single `cdk deploy`.
 
 **Import them:**
 ```typescript
-import { SimpleRagUseCase, StrandsUseCase, MultiAgentPipeline } from "../constructs";
+import { ManagedAgentUseCase, MultiAgentPipeline, SimpleRagUseCase, StrandsUseCase } from "../constructs";
 ```
 
 ## `SimpleRagUseCase`
@@ -44,12 +44,12 @@ Key props:
 | `knowledgeIndexName` | string | The use case's [knowledge index](documents-and-knowledge-indexes.md#knowledge-indexes). Defaults to `useCaseId` |
 | `promptId` | string | Bedrock Prompt Management ID — use for production |
 | `ragTopK` | number | Passages each search returns, 1–50. If it's left out, the construct saves 5, so the use case doesn't follow the deployment's value ([changing these values](../configuration.md#changing-answer-settings)) |
-| `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the `SeedDocuments` construct, as the UseCases stack does for its sample documents |
+| `seedDocumentsPath` | string | Local directory, relative to `src/infra`, whose files are uploaded to the use case's folder, `documents/<useCaseId>/`, at deploy time. Other files in the folder are never deleted, deleting the stack leaves the documents in place, and a later deploy uploads a file again only when it has changed. For a `strands` or `managed-agent` use case, or to upload only some of a directory's files, use the [`SeedDocuments`](../../src/infra/lib/constructs/seed-documents.ts) construct |
 | `systemPrompt` | string | Inline prompt — use for dev/test |
 | `useCaseId` | string | The use case's ID, such as `policy-assistant`: lowercase letters, numbers and hyphens ([naming](building-use-cases.md#use-case-naming-and-identity)). Can't be changed |
 | `vectorStoreBackend` | `s3vectors` \| `bedrock-kb` | This use case's backend, if not the deployment's. Must be one the deployment created ([letting use cases choose](choosing-a-vector-store.md#letting-use-cases-choose)) |
 
-The judge, human review and cache props are the same on all three constructs: see [judge, human review and cache props](#judge-human-review-and-cache-props). So are `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
+The judge, human review and cache props are the same on `SimpleRagUseCase`, `StrandsUseCase` and `MultiAgentPipeline` (`ManagedAgentUseCase` always turns the judge and human review off): see [judge, human review and cache props](#judge-human-review-and-cache-props). All four constructs take `suggestedQuestions`, up to 4 example questions a chat app offers, and `userFacing`, `false` to keep a use case people don't ask directly, such as a pipeline step, out of chat apps' lists.
 
 ---
 

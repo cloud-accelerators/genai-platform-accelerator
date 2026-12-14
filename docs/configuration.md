@@ -301,7 +301,7 @@ Use cases registered with `runtime: "managed-agent"` run their agent on one Agen
 | `managedAgentRuntime` | boolean | `true` | Global only (infra) | Deploy the harness. Set `false` in a Region without AgentCore Harness; the registry then refuses `runtime: "managed-agent"` |
 | `managedAgentTimeoutSeconds` | number | `300` | Global only (infra) | The longest a request may run, in seconds, 30–330, so that a request and its retry on the fallback model fit in the 12 minutes agent-dispatcher has |
 
-**When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses:
+**When to turn it off.** Set `managedAgentRuntime: false` only when the Region doesn't have AgentCore Harness. The setting isn't a cost saving, since an unused harness costs nothing. With it on in such a Region, the Orchestration deploy fails when it creates the harness. To check a Region, list its harnesses, with `REGION` set as in [set up the variables](guides/deployment.md#set-up-the-variables), or the Region's name in its place:
 
 ```bash
 aws bedrock-agentcore-control list-harnesses --region ${REGION} --max-results 1

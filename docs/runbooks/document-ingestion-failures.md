@@ -83,42 +83,37 @@ Common errors and what they mean:
 | `OpenSearch connection refused` | OpenSearch Serverless collection not active | Check collection status in AWS console |
 | `Textract couldn't read <key>: <reason>` | Textract failed on a scanned PDF, for example a corrupt or password-protected file | Fix the PDF and upload it again |
 | `textract_still_running` (warning) | Textract was still reading a long scanned PDF when the Lambda's time ran out. The document stays `PROCESSING` | Nothing to do: SQS retries it and the retry picks up the same Textract job. After three tries it goes to the dead-letter queue; split the PDF and upload the parts |
-| `Unsupported file type: .<ext>` | The ingestion Lambda doesn't read this type | Convert to a type it reads (PDF, Word `.docx`, HTML, CSV, text or Markdown; see [Building use cases](../guides/documents-and-knowledge-indexes.md#document-types)) and upload again |
+| `Unsupported file type: .<ext>` | The ingestion Lambda doesn't read this type | Convert to a type it reads (PDF, Word `.docx`, HTML, CSV, text or Markdown; see [document types](../guides/documents-and-knowledge-indexes.md#document-types)) and upload again |
 
 ---
 
 ## Step 3 — Re-trigger ingestion
 
-Re-uploading the file to S3 triggers the Lambda again via the S3 event notification. To re-upload a single document:
+Re-uploading the file to S3 triggers the Lambda again via the S3 event notification. In the commands, replace `my-use-case` with the use case's ID and `my-document.pdf` with the document. To re-upload a single document:
 
 ```bash
 aws s3 cp ./my-document.pdf \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/my-document.pdf
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/my-use-case/my-document.pdf
 ```
 
 Or an entire directory:
 
 ```bash
 aws s3 sync ./documents/ \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/ \
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/my-use-case/ \
   --exclude "*.DS_Store"
 ```
 
 Or invoke the ingestion Lambda directly with a synthetic S3 event:
 
 ```bash
+PAYLOAD=$(printf '{"Records": [{"s3": {"bucket": {"name": "%s"}, "object": {"key": "%s"}}}]}' \
+  "${APP}-knowledge-${ACCOUNT}-${REGION}" "documents/my-use-case/my-document.pdf")
 aws lambda invoke \
   --function-name ${APP}-ingestion \
   --cli-binary-format raw-in-base64-out \
-  --payload '{
-    "Records": [{
-      "s3": {
-        "bucket": {"name": "${APP}-knowledge-${ACCOUNT}-${REGION}"},
-        "object": {"key": "documents/policy-assistant/my-document.pdf"}
-      }
-    }]
-  }' \
-  /tmp/ingestion-result.json && cat /tmp/ingestion-result.json
+  --payload "${PAYLOAD}" \
+  ingestion-result.json && cat ingestion-result.json
 ```
 
 ---
@@ -195,7 +190,7 @@ aws bedrock-agent get-ingestion-job --knowledge-base-id ${KB_ID} --data-source-i
 Check a document's metadata file holds the use case's `knowledgeIndexName`. Replace the bucket, use case and file name in the quoted path:
 
 ```bash
-aws s3 cp "s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/policy-assistant/my-document.pdf.metadata.json" -
+aws s3 cp "s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/my-use-case/my-document.pdf.metadata.json" -
 ```
 
 Every upload syncs the whole `documents/` prefix, so one job's statistics count other documents too. Documents in `documents/` without a metadata file, such as those of use cases on another backend, are indexed but never returned.
@@ -210,7 +205,7 @@ S3 sends a removal event for every delete under `documents/`, including the dele
 aws dynamodb scan \
   --table-name ${APP}-ingestion \
   --filter-expression "s3Key = :key" \
-  --expression-attribute-values '{":key": {"S": "documents/policy-assistant/my-document.pdf"}}' \
+  --expression-attribute-values '{":key": {"S": "documents/my-use-case/my-document.pdf"}}' \
   --projection-expression "documentId, #s, vectorBackend, indexName, chunksDeleted, deletedAt, bkbJobId" \
   --expression-attribute-names '{"#s": "status"}'
 ```
@@ -219,7 +214,7 @@ aws dynamodb scan \
 |---|---|---|
 | `DELETED` with `chunksDeleted` 0, for a use case not on the Knowledge Base | The chunks weren't in the index the record names, for example the index was deleted, or the document was indexed before ingestion recorded `indexName` | Find the chunks by `documentId` (step 4) and delete them, or upload and delete the file again |
 | No change, and the log shows `removal_skipped_document_exists` | The file exists again: it was uploaded again after the delete, or only an old version was deleted | Nothing; delete the current version to remove the document |
-| Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the job (above). When it completes, the document is gone even though the record still says `DELETING` |
+| Stays `DELETING` | The Knowledge Base sync outlasted the Lambda | Check the sync job, as in [Bedrock Knowledge Base use cases](#bedrock-knowledge-base-use-cases). When it completes, the document is gone even though the record still says `DELETING` |
 | Still `COMPLETE` | The removal event failed and is being retried, or it ended in the dead-letter queue (`IngestionDlqUrl`) | Check the Lambda logs for `removal_start` and the error after it (step 2). Once the cause is fixed, upload the file again and delete it again |
 
 Removal events and uploads go through the same queue and can be handled out of order. A delete whose file has been uploaded again is skipped, and an upload whose file has been deleted since is skipped, so the bucket decides.

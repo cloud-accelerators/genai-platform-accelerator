@@ -2,6 +2,15 @@
 
 This guide picks up once you've chosen `strands` or `managed-agent` for a use case ([Choosing a Runtime](choosing-a-runtime.md)). It covers building each, and designing agents whose tools change things. Registering, naming and access work as for any use case ([Building use cases](building-use-cases.md)).
 
+Run the commands from the repository root in the virtual environment, with your environment's name in place of `dev`:
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+Registering a use case needs an administrator's token: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. In the commands, replace `my-use-case` with your use case's ID; each is then shown filled in **for example**. The examples aren't part of the platform.
+
 ---
 
 ## Building a `strands` use case
@@ -38,7 +47,7 @@ Write a Lambda that takes the request and returns the result below, in a folder 
 
 If the run fails, return `"error"` with an empty answer. Include `inputTokens` and `outputTokens` as well, so what it used still counts towards the budgets.
 
-**Set a turn limit.** The platform can't limit an agent Lambda's turns: `strandsMaxTurns` only applies to the shared container. With Strands, pass a limit when you call the agent, such as `agent(prompt, limits={"turns": 20})`. A turn is one model call and any tools it asks for. At the limit, Strands returns what it has so far instead of raising an error, so return an error when `response.stop_reason == "limit_turns"`. If a tool may already have made a change, don't run the agent again. The [research assistant example](../../src/services/use-cases/research-assistant/src/handler.py), which only searches documents, sets a limit and counts failed runs.
+**Set a turn limit.** The platform can't limit an agent Lambda's turns: `strandsMaxTurns` only applies to the shared container. With Strands, pass a limit when you call the agent, such as `agent(prompt, limits={"turns": 20})`. A turn is one model call and any tools it asks for. At the limit, Strands returns what it has so far instead of raising an error, so return an error when `response.stop_reason == "limit_turns"`. If a tool may already have made a change, don't run the agent again.
 
 Build `steps` from the messages the agent added while answering, `tool_steps(agent.messages[len(history):])`. The platform caches an answer only when nothing but document search ran (`search_knowledge_base` or `search_documents`), and an answer without `steps` isn't cached, because any tool could have run.
 
@@ -61,9 +70,26 @@ Each agent gets only the tools its `allowedTools` names, and it's required for a
 
 **5. Register the use case**
 
+In the shared container, an agent needs `allowedTools`, and its instructions in `systemPrompt` or `promptId`. An agent Lambda needs `strandsAgentFunctionName` instead, and has its instructions in its code:
+
 ```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" \
+curl -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "my-use-case",
+    "runtime": "strands",
+    "allowedGroups": ["*"],
+    "allowedTools": [],
+    "systemPrompt": "Your agent instructions"
+  }'
+```
+
+**For example,** an agent in the shared container that only searches its documents, with the judge checking its answers against them:
+
+```bash
+curl -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{
     "useCaseId": "research-agent",
@@ -72,6 +98,7 @@ curl -X POST https://{API_ENDPOINT}/registry \
     "runtime": "strands",
     "allowedGroups": ["*"],
     "allowedTools": [],
+    "systemPrompt": "You are a research assistant. You MUST use only the knowledge base to answer questions, and cite the documents you used.",
     "judgeGroundingMode": "grounded",
     "judgeConfidenceThreshold": 3,
     "enableSemanticCache": false
@@ -85,8 +112,24 @@ curl -X POST https://{API_ENDPOINT}/registry \
 A `managed-agent` use case is an agent defined only by its settings, run on the deployment's AgentCore Harness ([choosing a runtime](choosing-a-runtime.md#managed-agent)). It needs `managedAgentRuntime` on, which is the default ([configuration](../configuration.md#managed-agent-runtime)). Give it instructions and the documents it searches. It can also use the tools of the deployment's [AgentCore Gateway](../architecture/agentcore.md#agentcore-gateway) targets its `allowedTools` names, `"gateway:<target name>"`, or `["*"]` for every Gateway tool; left out or empty, it has document search only. MCP servers (`mcp:`) aren't supported on this runtime yet:
 
 ```bash
-curl -X POST https://{API_ENDPOINT}/registry \
-  -H "Authorization: Bearer {TOKEN}" -H "Content-Type: application/json" \
+curl -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "useCaseId": "my-use-case",
+    "runtime": "managed-agent",
+    "allowedGroups": ["*"],
+    "enableLlmJudge": false,
+    "systemPrompt": "Your agent instructions"
+  }'
+```
+
+**For example,** an agent that searches another use case's documents:
+
+```bash
+curl -X POST "${API}/registry" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
   -d '{
     "useCaseId": "policy-agent",
     "runtime": "managed-agent",
@@ -99,9 +142,9 @@ curl -X POST https://{API_ENDPOINT}/registry \
 
 The harness calls a Gateway tool itself, signed in with its own role, so the Gateway must use IAM inbound authorization, as for the shared Strands container. The model sees a target's tools as `<target>___<tool>`, so instructions can name a tool by its own name, such as `get_order_status`.
 
-Upload its documents to `documents/{useCaseId}/` as for any use case, or point `knowledgeIndexName` at another use case's index, as above. Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
+Upload its documents to `documents/<useCaseId>/` as for any use case ([uploading documents](building-rag-use-cases.md#3-upload-its-documents)), or point `knowledgeIndexName` at another use case's index, as the example does ([sharing an index](documents-and-knowledge-indexes.md#knowledge-indexes)). Answers come back asynchronously (`202`, then WebSocket push or polling), with the passages its search returned as `sources`. In the admin console, choose **managed-agent** as the runtime in the Use cases tab.
 
-In CDK, use the `ManagedAgentUseCase` construct ([below](cdk-constructs.md#managedagentusecase)).
+In CDK, use the `ManagedAgentUseCase` construct ([CDK constructs](cdk-constructs.md#managedagentusecase)).
 
 ---
 
@@ -129,4 +172,4 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 
 ---
 
-**Next:** to run agents and other use cases one after another, [Building pipelines](building-pipelines.md); for the judge settings that suit an agent, [The judge and human review](judge-and-human-review.md#which-settings-to-use).
+**Next:** to run agents and other use cases one after another, [Building pipelines](building-pipelines.md). Otherwise, decide how the agent's document search finds its documents: [Documents and knowledge indexes](documents-and-knowledge-indexes.md). The judge settings that suit an agent are in [which settings to use](judge-and-human-review.md#which-settings-to-use).

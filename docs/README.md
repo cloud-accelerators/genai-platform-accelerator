@@ -31,9 +31,9 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 - [Managing users](runbooks/managing-users.md): adding, resetting and removing users, roles, and what an erasure request deletes
 
 **Building on it**
+- [Building use cases](guides/building-use-cases.md): where to start: the steps to build any use case, registering, naming, who can ask it, and updating or removing one
 - [Choosing a runtime](guides/choosing-a-runtime.md): `simple-rag`, `strands`, `managed-agent` and `pipeline` compared, and when to use each
-- [Building use cases](guides/building-use-cases.md): registering a use case, building a `simple-rag` one, and updating or removing it
-- [Building agents](guides/building-agents.md) and [Building pipelines](guides/building-pipelines.md): `strands` and `managed-agent` use cases, agents whose tools change things, and chaining use cases
+- [Building RAG use cases](guides/building-rag-use-cases.md), [Building agents](guides/building-agents.md) and [Building pipelines](guides/building-pipelines.md): a page per runtime: `simple-rag`, `strands` and `managed-agent`, and chaining use cases
 - [CDK constructs](guides/cdk-constructs.md): defining use cases in CDK
 - [Cost budgets](guides/cost-budgets.md): daily token budgets, what counts towards them and sizing them
 - [Documents and knowledge indexes](guides/documents-and-knowledge-indexes.md): document types, knowledge indexes, keyword search and reranking

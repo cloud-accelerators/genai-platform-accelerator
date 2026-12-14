@@ -1,6 +1,6 @@
 # Prompt management
 
-This guide picks up once you've written a use case's instructions ([Building use cases](building-use-cases.md#building-a-simple-rag-use-case)), and covers keeping them in Bedrock Prompt Management instead.
+This guide picks up once you've written a use case's instructions ([Building RAG use cases](building-rag-use-cases.md#1-write-its-instructions)), and covers keeping them in Bedrock Prompt Management instead of in the registry's `systemPrompt`. The examples use a use case called `policy-assistant`; they aren't part of the platform.
 
 | Approach | Best for |
 |---|---|
@@ -12,10 +12,10 @@ This guide picks up once you've written a use case's instructions ([Building use
 ```typescript
 import { AcceleratorPrompt, SimpleRagUseCase } from "../constructs";
 
-const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
+const policyPrompt = new AcceleratorPrompt(this, "PolicySystemPrompt", {
   name: names.name("policy-assistant"),
   templateText: [
-    "You are a trusted HR assistant for {{useCaseId}}.",
+    "You are an HR policy assistant.",
     "Answer ONLY from the provided HR policy documents.",
     "Today is {{date}}. Responding to: {{userName}}.",
   ].join("\n"),
@@ -23,20 +23,19 @@ const hrPrompt = new AcceleratorPrompt(this, "HrSystemPrompt", {
   tags: props.tags,
 });
 
-new SimpleRagUseCase(this, "HrAssistant", {
+new SimpleRagUseCase(this, "PolicyAssistant", {
   useCaseId:     "policy-assistant",
-  promptId:      hrPrompt.promptId,
-  promptVersion: hrPrompt.promptVersion,
+  promptId:      policyPrompt.promptId,
+  promptVersion: policyPrompt.promptVersion,
   ...
 });
 ```
 
 To publish version 2:
 ```typescript
-const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
-  promptArn:   hrPrompt.promptArn,
+const v2 = new AcceleratorPromptVersion(this, "PolicyPromptV2", {
+  promptArn:   policyPrompt.promptArn,
   description: "v2 — added language instruction",
-  allowedGroups: ["hr-staff"],
 });
 // Then update the live registry (no infrastructure redeploy needed):
 // PUT /registry/policy-assistant  { "promptVersion": v2.promptVersion }
@@ -48,6 +47,8 @@ const v2 = new AcceleratorPromptVersion(this, "HrPromptV2", {
 |---|---|
 | `{{date}}` | Today's date (YYYY-MM-DD UTC) |
 | `{{language}}` | BCP-47 language code detected by Comprehend |
+| `{{promptId}}` | The prompt's ID |
+| `{{promptVersion}}` | The prompt version in use |
 | `{{sessionId}}` | Conversation session ID |
 | `{{useCaseId}}` | Use case ID (e.g. `policy-assistant`) |
 | `{{userName}}` | Authenticated user's sub / IAM principal ID |

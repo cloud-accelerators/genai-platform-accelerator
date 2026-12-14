@@ -22,6 +22,8 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+
 The router logs guardrail blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`:
 
 ```bash
@@ -58,9 +60,10 @@ A legitimate query is being matched to a denied topic.
 
 3. **Use a per-use-case guardrail override** — register a different guardrail ID for the affected use case, with the topic removed:
    ```bash
-   curl -X PUT https://{API_ENDPOINT}/registry/{useCaseId} \
-     -H "Authorization: Bearer {TOKEN}" \
-     -d '{"guardrailId": "alternative-guardrail-id"}'
+   curl -X PUT "${API}/registry/my-use-case" \
+     -H "Authorization: Bearer ${TOKEN}" \
+     -H "Content-Type: application/json" \
+     -d '{"guardrailId": "your-other-guardrail-id"}'
    ```
 
 ---

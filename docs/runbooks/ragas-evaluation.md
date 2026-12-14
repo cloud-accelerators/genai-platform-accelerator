@@ -88,13 +88,15 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
+In the commands, replace `my-use-case` with the use case's ID.
+
 To wait for its scores instead:
 
 ```bash
 aws lambda invoke --cli-read-timeout 900 \
   --function-name ${APP}-model-eval \
   --cli-binary-format raw-in-base64-out \
-  --payload '{"useCaseId": "policy-assistant"}' \
+  --payload '{"useCaseId": "my-use-case"}' \
   eval-result.json && cat eval-result.json
 ```
 
@@ -141,7 +143,7 @@ A metric listed under `unscored` (logged as `evaluation_metrics_unscored`) means
 Every score depends on the dataset. If someone edited or replaced it, compare the old and new versions:
 
 ```bash
-aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl - | head -20
+aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/my-use-case/golden-dataset.jsonl - | head -20
 ```
 
 ### Then: did a model or prompt change?
@@ -150,8 +152,8 @@ Check for changes on that date to the use case's `modelId`, `systemPrompt`, `pro
 
 | Score that dropped | Most likely cause | What to do |
 |---|---|---|
-| `AnswerRelevancy` | Answers are evasive (nothing found) or off-topic, or the embedding model changed | If the context metrics dropped too, it's retrieval: see above. After an embedding model change, a shift in this score is expected |
-| `ContextPrecision` or `ContextRecall` | Retrieval finds the wrong passages, or none | See "did the documents or index change?" above; after a judge model change, expect the scores to shift and recheck the thresholds |
+| `AnswerRelevancy` | Answers are evasive (nothing found) or off-topic, or the embedding model changed | If the context metrics dropped too, it's retrieval: see [did the documents or index change?](#then-did-the-documents-or-index-change). After an embedding model change, a shift in this score is expected |
+| `ContextPrecision` or `ContextRecall` | Retrieval finds the wrong passages, or none | See [did the documents or index change?](#then-did-the-documents-or-index-change); after a judge model change, expect the scores to shift and recheck the thresholds |
 | `Faithfulness` | The model adds claims the passages don't support, or a prompt change lets it answer from general knowledge | If a new or fallback model caused it, compare it on the golden dataset before keeping it; check the prompt still says to answer only from the documents |
 
 Re-run the evaluation by hand after any fix, and watch the next nightly run.
@@ -188,16 +190,12 @@ The easiest way is the admin console: open the use case's **Documents**, then **
 
 ```bash
 aws s3 cp ./golden-dataset.jsonl \
-  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl
+  s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/my-use-case/golden-dataset.jsonl
 ```
 
 The next nightly run uses it; run the evaluation by hand to see its scores at once.
 
 Deleting a use case for good deletes its dataset and any Bedrock Model Evaluation files with it, so a use case registered later with the same ID starts without one. Its scores stay in CloudWatch until they expire after 15 months ([removing a use case](../guides/building-use-cases.md#removing-a-use-case)).
-
-### Moving from one dataset for the whole deployment
-
-Before per-use-case datasets, one file (`goldenDatasetS3Key`, default `eval/golden-dataset.jsonl`) was scored for the whole deployment, and that setting now stops `cdk synth` with an error. Delete it from `env.<env>.json`, and split the old file by use case into `eval/{useCaseId}/golden-dataset.jsonl`. Its rows' `useCaseId` field says which use case each belongs to. The old file is then unused; delete it when you're done.
 
 ### How many items do you need?
 
@@ -216,7 +214,7 @@ CloudWatch metrics are retained for 15 months. To view score trends:
 
 ```
 Namespace:  GenAIAccelerator/Evaluation
-Dimensions: UseCaseId = policy-assistant, Environment = dev   (one use case)
+Dimensions: UseCaseId = my-use-case, Environment = dev       (one use case)
             Environment = dev                               (every use case; the alarms' series)
 Metrics:    Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall,
             ScoreDrop, FailedQuestionRatio

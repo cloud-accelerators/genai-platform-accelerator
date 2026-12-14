@@ -62,11 +62,11 @@ Run these after the first deploy or a switch, in this order. Each starts where t
 aws dynamodb scan --table-name ${APP}-ingestion --query "Items[].{key: s3Key.S, status: status.S, chunks: chunksIndexed.N, error: errorMessage.S}" --output table
 ```
 
-A document that's `FAILED` shows OpenSearch Serverless's reply in `error`; see [when something goes wrong](#when-something-goes-wrong). To ingest one again, copy it onto itself:
+A document that's `FAILED` shows OpenSearch Serverless's reply in `error`; see [when something goes wrong](#when-something-goes-wrong). To ingest one again, copy it onto itself, with its key from the table in place of the one shown:
 
 ```bash
 BUCKET=${APP}-knowledge-${ACCOUNT}-${REGION}
-KEY=documents/hr-assistant/hr-policy.txt
+KEY=documents/my-use-case/my-document.pdf
 aws s3 cp "s3://${BUCKET}/${KEY}" "s3://${BUCKET}/${KEY}" --metadata-directive REPLACE
 ```
 
@@ -79,13 +79,13 @@ jq '.indexes, .orphans' orphans.json
 
 `indexes.opensearch` should name one index for each use case with documents of its own (a use case that shares another's index uses that one), and `orphans` should be empty. After a switch to OpenSearch Serverless, `indexes.s3vectors` should hold only the Knowledge Base's own index (`<appName>-bedrock-kb`): the moves deleted the rest. An orphan is an index no registered use case uses; [Orphaned indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) says what to do about one.
 
-**3. Use cases answer from their documents.** Sign in as the test user, as in the README's [step 6](../../README.md#-getting-started), which sets `API` and `TOKEN`, and ask a use case something only its documents answer:
+**3. Use cases answer from their documents.** Sign in as the test user, as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`, and ask a use case something only its documents answer, with its ID in place of `my-use-case`:
 
 ```bash
-curl -s -X POST "${API}/query?useCaseId=hr-assistant" -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" -d '{"query": "How many days of annual leave do staff get?"}' | jq '{answer, sources}'
+curl -s -X POST "${API}/query?useCaseId=my-use-case" -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" -d '{"query": "A question only its documents answer"}' | jq '{answer, sources}'
 ```
 
-The answer should say 25 days, and `sources` should list the use case's documents. An answer that says the documents don't cover it, with no sources, means its index is empty or missing: go back to step 1. If the command prints nothing at all, `API` or `TOKEN` isn't set in this terminal: sign in again.
+The answer should come from the documents, and `sources` should list them. An answer that says the documents don't cover it, with no sources, means its index is empty or missing: go back to step 1. If the command prints nothing at all, `API` or `TOKEN` isn't set in this terminal: sign in again.
 
 **4. The collection isn't struggling.** A request it answers with a 429 or a 5xx is tried again up to three times, and each retry is logged. A few are normal; many more mean it's short of capacity:
 
@@ -163,4 +163,4 @@ Removing the collection removes the outputs the Knowledge, Orchestration and Use
    aws opensearchserverless list-collections --query "collectionSummaries[?name=='${APP}-kb'].name" --output text
    ```
 
-**Next:** for how the store works under the hood and why it's built this way, see [ADR-007](../architecture/adr/ADR-007-s3-vectors-pluggable-store.md); to add documents to a use case, [Building use cases](documents-and-knowledge-indexes.md#knowledge-indexes).
+**Next:** for how the store works under the hood and why it's built this way, see [ADR-007](../architecture/adr/ADR-007-s3-vectors-pluggable-store.md); to add documents to a use case, [Documents and knowledge indexes](documents-and-knowledge-indexes.md#knowledge-indexes).

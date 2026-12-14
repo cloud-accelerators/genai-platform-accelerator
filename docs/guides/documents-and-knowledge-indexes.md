@@ -1,6 +1,6 @@
 # Documents and knowledge indexes
 
-This guide picks up once a use case is registered ([Building use cases](building-use-cases.md)). It covers the document types each vector store reads, where a use case's documents are kept and searched, sharing and changing an index, and the two ways to improve what a search finds: keyword search and reranking. Choosing the deployment's vector store is in [Choosing a Vector Store](choosing-a-vector-store.md).
+This guide picks up once a use case is registered on its runtime's page ([Building RAG use cases](building-rag-use-cases.md), [Building agents](building-agents.md)). It covers the document types each vector store reads, where a use case's documents are kept and searched, sharing and changing an index, and the two ways to improve what a search finds: keyword search and reranking. Choosing the deployment's vector store is in [Choosing a Vector Store](choosing-a-vector-store.md).
 
 ---
 
@@ -52,7 +52,7 @@ Index names must be 3–63 lowercase letters, numbers, hyphens or dots, and star
 - **Documents belong to the folder they're uploaded to,** not to the index. A file uploaded to either use case's `documents/<useCaseId>/` (its Documents page) goes into the shared index, where every use case on it can find it, but stays that use case's: it moves with that use case to another index and is deleted with it. Each use case's Documents page in the admin console lists only its own folder, with a **Shared index** tag by its name and a note naming the other use cases on its index.
 - **Every use case on the index can find every document in it,** so use cases can share one only if their `allowedGroups` are exactly the same (the order doesn't matter). Otherwise, one use case's callers could read documents meant for the other's. The registry refuses a new use case or a change that would break this. Only active use cases count, as a deregistered one can't be asked.
 - **To change the groups of use cases that share an index,** deregister all but one, change that one's `allowedGroups`, then turn each of the others back on with the new groups in the same change: `PUT /registry/{useCaseId}` with `{"active": true, "allowedGroups": ["new-group"]}`. Nothing is moved or ingested again. The deregistered ones can't be asked in the meantime.
-- **The CDK constructs apply the same rules when the stacks are synthesised,** to the use cases in the app: `cdk synth` fails if one shares an index with another that different groups may ask. Synthesis can't see use cases registered through the API, so a stack's use case and one added in the admin console can still break the rule. The [daily check](#knowledge-indexes) emails the alert topic about any active use case that breaks it, including one registered before the rule.
+- **The CDK constructs apply the same rules when the stacks are synthesised,** to the use cases in the app: `cdk synth` fails if one shares an index with another that different groups may ask. Synthesis can't see use cases registered through the API, so a stack's use case and one added in the admin console can still break the rule. The [daily check](#knowledge-indexes) emails the alert topic about any active use case that breaks it.
 - **Everything else stays per use case:** prompt, model, guardrail, budgets, cache, conversations, access and the judge's threshold.
 - **Deleting one use case for good takes its documents with it,** so the others stop finding them; the index is kept for them. The admin console names the use cases affected before you confirm, and `GET /registry` lists them for each use case as `indexSharedWith`. The index goes when the last use case on it is deleted.
 
@@ -75,7 +75,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-**Indexes no use case uses.** Every day the `<appName>-knowledge-index` Lambda lists the indexes in the deployment's S3 Vectors bucket and OpenSearch Serverless collection and emails the alert topic about any that no registered use case uses, with the command to delete each (the `<appName>-orphaned-indexes` alarm fires too). They come from documents uploaded to a folder no use case is registered for, a deletion that failed, or an index changed before moves existed. Their passages stay searchable by any use case set to that index name, so register the use case, point a use case at it, or delete it: [Knowledge Indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) has the steps. The default index and the Knowledge Base's own index are never reported. To check now, without emailing:
+**Indexes no use case uses.** Every day the `<appName>-knowledge-index` Lambda lists the indexes in the deployment's S3 Vectors bucket and OpenSearch Serverless collection and emails the alert topic about any that no registered use case uses, with the command to delete each (the `<appName>-orphaned-indexes` alarm fires too). They come from documents uploaded to a folder no use case is registered for, or a deletion that failed. Their passages stay searchable by any use case set to that index name, so register the use case, point a use case at it, or delete it: [Knowledge Indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) has the steps. The default index and the Knowledge Base's own index are never reported. To check now, without emailing:
 
 ```bash
 aws lambda invoke --function-name ${APP}-knowledge-index \
@@ -131,4 +131,4 @@ The merge uses only each passage's place in each list, so it costs nothing and a
 
 ---
 
-**Next:** for an agent that searches these documents with a tool, [Building agents](building-agents.md); to check answers against them, [The judge and human review](judge-and-human-review.md).
+**Next:** check answers against these documents before users see them: [The judge and human review](judge-and-human-review.md).
