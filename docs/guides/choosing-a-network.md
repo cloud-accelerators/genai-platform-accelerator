@@ -66,7 +66,7 @@ Changing it on a live deployment updates the Runtime and the harness in place. F
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
 cd ../..
 ```
 
@@ -85,8 +85,8 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} ${STACK}UseCases-${ENV} ${STACK}ExampleTools-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} ${STACK}UseCases-${ENV} ${STACK}ExampleTools-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```
 

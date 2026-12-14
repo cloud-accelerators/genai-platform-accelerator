@@ -142,9 +142,9 @@ Set both IDs in `env.<env>.json`, alongside `"vectorStoreBackend": "bedrock-kb"`
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```
 
@@ -214,8 +214,8 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV} --require-approval never
-npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```
 

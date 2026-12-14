@@ -38,7 +38,7 @@ On a running one, the steps depend on whether the S3 Vectors bucket stays. It st
 1. In `env.<env>.json`, set `"vectorStoreBackend": "opensearch"` (`serviceNetwork` must already be `"vpc"`).
 2. Deploy every stack. Foundation creates the collection first, which takes a few minutes:
    ```bash
-   cd src/infra && npx cdk deploy --all --context env=${ENV} --require-approval never && cd ../..
+   cd src/infra && npx cdk deploy --all --context env=${ENV} && cd ../..
    ```
 3. Move the documents and reviewed answers of every use case that follows the deployment's store. The first command lists what it will do; the second starts it:
    ```bash
@@ -141,8 +141,8 @@ Removing the collection removes the outputs the Knowledge, Orchestration and Use
 2. Deploy the three stacks that import the collection, then Foundation, which deletes it:
    ```bash
    cd src/infra
-   npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}UseCases-${ENV} --exclusively --context env=${ENV} --require-approval never
-   npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV} --require-approval never
+   npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}UseCases-${ENV} --exclusively --context env=${ENV}
+   npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
    cd ../..
    ```
    Leave out `${STACK}UseCases-${ENV}` if you don't deploy the example stacks.
