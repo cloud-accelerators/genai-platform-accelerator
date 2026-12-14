@@ -54,7 +54,7 @@ curl -X POST "${API}/registry" \
   }'
 ```
 
-The registry replies `201` with the stored use case. In the admin console, register it from the **Use cases** tab instead ([example frontends](example-frontends.md)). Only `useCaseId`, `runtime` and `allowedGroups` are required; every setting you leave out uses the deployment's value. The ones a `simple-rag` use case most often sets:
+The registry replies `201` with the stored use case. Or register it in a UI: the example admin console's **Use cases** tab does it with a form, and shows how a UI of your own can call the same endpoint ([three ways to register a use case](building-use-cases.md#three-ways-to-register-a-use-case)). Only `useCaseId`, `runtime` and `allowedGroups` are required; every setting you leave out uses the deployment's value. The ones a `simple-rag` use case most often sets:
 
 | Field | Set it to |
 |---|---|
@@ -93,7 +93,7 @@ aws s3 cp ./your-docs/ \
   --recursive
 ```
 
-Or upload them on the use case's **Documents** page in the admin console. Ingestion starts on upload: it splits each document into passages, embeds them with the deployment's embedding model (`embeddingModelId`) and indexes them in the use case's vector store. With a Bedrock Knowledge Base, the Knowledge Base does the splitting and embedding. The file types it can read depend on the vector store ([document types](documents-and-knowledge-indexes.md#document-types)).
+Or upload them on the use case's **Documents** page in the example admin console, or a UI of your own (`POST /registry/{useCaseId}/documents` gives an upload address). Ingestion starts on upload: it splits each document into passages, embeds them with the deployment's embedding model (`embeddingModelId`) and indexes them in the use case's vector store. With a Bedrock Knowledge Base, the Knowledge Base does the splitting and embedding. The file types it can read depend on the vector store ([document types](documents-and-knowledge-indexes.md#document-types)).
 
 Register the use case before uploading: ingestion looks the use case up to find its index and vector store, so a document uploaded before it's registered goes to the index named after its ID, in the deployment's vector store.
 

@@ -31,11 +31,13 @@ This guide picks up once the platform is deployed ([Getting started](../../READM
 
 | Approach | When to use |
 |---|---|
-| **Admin console** (the HITL and Admin Portal, the example app in `src/frontend/hitl-review`: Use cases tab) | Trying settings by hand: a form with every setting, the deployment's defaults shown, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
+| **A UI**, such as the example admin console (`src/frontend/hitl-review`, Use cases tab) | Trying settings by hand, or giving administrators a form instead of API calls. The example shows every setting with the deployment's defaults, and drop-downs for models, guardrails, prompts and agent Lambdas ([example frontends](example-frontends.md)) |
 | **CDK construct** | Infrastructure-as-code, version-controlled config, deploy-time registration, production use cases ([CDK constructs](cdk-constructs.md)) |
-| **REST API** (`POST /registry`) | Quick iteration, runtime updates, registering agents built outside CDK |
+| **REST API** (`POST /registry`) | Quick iteration, runtime updates, scripts, registering agents built outside CDK |
 
-All three write to the same DynamoDB registry table and are interchangeable. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
+All three write to the same DynamoDB registry table and are interchangeable.
+
+**The admin console is an example, not part of the platform.** It's a small React app that shows one way to build a UI on the registry API: it runs on your machine, isn't deployed by the platform stacks and isn't built for production. Every button it has is an API call any client can make, so you can build your own admin UI, or add use case management to a portal you already have. Sign the administrator in with the deployment's auth mode, then call `GET`, `POST` and `PUT /registry` for the use cases, `POST /registry/{useCaseId}/documents` for an upload address, and the other endpoints in the [API reference](../api-reference.md#endpoints); the API checks the caller's groups on every request, whatever the UI shows. Where this guide says "in the admin console", your own UI does the same through those endpoints. Through the API or the console, only administrators (`adminGroups`) can register or change a use case. The CDK constructs also create the agent's Strands Lambda for you — the REST API assumes the underlying AWS resources already exist.
 
 ---
 
