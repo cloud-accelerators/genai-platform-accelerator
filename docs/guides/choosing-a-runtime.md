@@ -6,7 +6,7 @@ This guide picks up once you know what a use case's assistant has to do ([Buildi
 
 ## At a glance
 
-The table compares `simple-rag`, `strands` and `pipeline`. [`managed-agent`](#managed-agent) is compared with `strands` in its own section.
+The table compares `simple-rag`, `strands` and `pipeline`. `managed-agent` is compared with `strands` in [its own section](#managed-agent).
 
 | | `simple-rag` | `strands` | `pipeline` |
 |---|---|---|---|
