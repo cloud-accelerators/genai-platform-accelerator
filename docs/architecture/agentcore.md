@@ -4,12 +4,12 @@ AgentCore is Amazon Bedrock's managed agent infrastructure layer. The Accelerato
 
 | Feature | Accelerator status | Summary |
 |---|---|---|
-| **Browser** | ❌ Not included by default | Managed headless browser — add when web access is required |
-| **Code Interpreter** | ❌ Not included by default | Sandboxed Python execution — add per use case when needed |
-| **Gateway** | ⚙️ Optional (`agentcoreGatewayId`) | Your APIs and MCP servers as tools at one endpoint, used alongside `mcpServers` |
-| **Identity (WorkloadIdentity)** | ✅ Included | User-scoped agent invocations |
-| **Memory** | ✅ Included | Long-term memory extraction across sessions |
-| **Runtime** | ✅ Included | Managed container runtime for Strands agents |
+| **Browser** | Not included by default | Managed headless browser — add when web access is required |
+| **Code Interpreter** | Not included by default | Sandboxed Python execution — add per use case when needed |
+| **Gateway** | Optional (`agentcoreGatewayId`) | Your APIs and MCP servers as tools at one endpoint, used alongside `mcpServers` |
+| **Identity (WorkloadIdentity)** | Included | User-scoped agent invocations |
+| **Memory** | Included | Long-term memory extraction across sessions |
+| **Runtime** | Included | Managed container runtime for Strands agents |
 
 ---
 

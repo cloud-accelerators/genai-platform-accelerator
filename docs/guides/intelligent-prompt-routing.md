@@ -14,13 +14,13 @@ A prompt router is only ever the model of an individual `simple-rag` use case, w
 
 | Where | Prompt router allowed? | Why |
 |---|---|---|
-| A `pipeline` use case's `simple-rag` step | ✅ Yes, set on that step's use case | Each step is a `simple-rag` call |
-| A `simple-rag` use case's `modelId` | ✅ Yes, as `prompt-router:<name>` | Its answers go through `invoke_model`, which records the model Bedrock actually used |
-| A `strands` or `managed-agent` use case's `modelId` | ✗ No | The agent makes its own model calls and doesn't go through the router |
-| `bedrockModelId` (the deployment's model) | ✗ No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's models |
-| `fallbackModelId`, per use case, per router or the deployment's | ✗ No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
-| `judgeModelId`, `judgeFallbackModelId` | ✗ No | The judge needs one known model, so its scores can be compared |
-| The AppConfig model flags and `modelOverrides` | ✗ No | They stand for the deployment's models; a router there is replaced by the deploy-time value, with a warning |
+| A `pipeline` use case's `simple-rag` step | Yes, set on that step's use case | Each step is a `simple-rag` call |
+| A `simple-rag` use case's `modelId` | Yes, as `prompt-router:<name>` | Its answers go through `invoke_model`, which records the model Bedrock actually used |
+| A `strands` or `managed-agent` use case's `modelId` | No | The agent makes its own model calls and doesn't go through the router |
+| `bedrockModelId` (the deployment's model) | No | It's also the model of every use case that ignores routers (`strands`, `managed-agent`), and of evaluation. A router there would also move every use case without its own model onto the router's models |
+| `fallbackModelId`, per use case, per router or the deployment's | No | The fallback is there for when the router fails, so it must skip routing: a plain model or inference profile ID |
+| `judgeModelId`, `judgeFallbackModelId` | No | The judge needs one known model, so its scores can be compared |
+| The AppConfig model flags and `modelOverrides` | No | They stand for the deployment's models; a router there is replaced by the deploy-time value, with a warning |
 
 Synth refuses a router in the deployment's model settings, and the registry refuses one anywhere but a `simple-rag` use case's `modelId`. A use case names a router by name, never by ARN: a router's ARN changes whenever its settings change.
 
