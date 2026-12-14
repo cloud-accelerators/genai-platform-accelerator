@@ -96,7 +96,7 @@ The role is global, but the setting is per Region, so run `update-account` for e
 
 #### Bedrock model access
 
-Claude models need Anthropic's one-time use-case form, and an admin with AWS Marketplace permissions must make the first call. See [Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access).
+Third-party models, such as Claude, and Cohere's rerank and embedding models, are sold through AWS Marketplace: an admin with Marketplace permissions must call each one once before the platform can, and Claude also needs Anthropic's one-time use-case form. Amazon models, such as Titan Text Embeddings, need neither. Do this for every model in your config, including `rerankModelId` in `rerankRegion`. See [Bedrock Model Access](../runbooks/bedrock-model-access.md#first-time-model-access), which has the call for a rerank model, as it has no playground.
 
 #### Lambda concurrency quota
 
