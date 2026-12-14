@@ -10,16 +10,16 @@ The file types a use case's documents can have depend on its vector store. With 
 
 | Type | OpenSearch Serverless or S3 Vectors | Bedrock Knowledge Base |
 |---|---|---|
-| CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas | Read |
-| Excel (`.xls`, `.xlsx`) | Not read: save the sheet as CSV | Read |
-| HTML (`.htm`) | As `.html` | Not read: rename it `.html` |
-| HTML (`.html`) | The page's readable text, without its scripts and styles | Read |
-| Older Word (`.doc`) | Not read: save it as `.docx` | Read |
-| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF | Read |
-| Text and Markdown (`.txt`, `.md`) | As UTF-8 text | Read |
-| Word (`.docx`) | Its paragraphs | Read |
+| CSV (`.csv`) | One line per row, with each value labelled by its column, so the first row must hold the column names. Values are separated by commas | Supported |
+| Excel (`.xls`, `.xlsx`) | Not supported: save the sheet as CSV | Supported |
+| HTML (`.htm`) | As `.html` | Not supported: rename it `.html` |
+| HTML (`.html`) | The page's readable text, without its scripts and styles | Supported |
+| Older Word (`.doc`) | Not supported: save it as `.docx` | Supported |
+| PDF (`.pdf`) | Each page's text layer. A page with almost no text, such as a scan, is read with Amazon Textract, so a scanned PDF of any length works, and so does a scanned page in a digital PDF | Supported. Scanned pages are read only with `knowledgeBaseParsingModelId` set ([reading scanned pages](choosing-a-vector-store.md#a-knowledge-base-the-platform-creates)) |
+| Text and Markdown (`.txt`, `.md`) | As UTF-8 text | Supported |
+| Word (`.docx`) | Its paragraphs | Supported |
 
-The admin console's **Upload** offers only the types the use case's vector store reads, and the documents API refuses any other, as it does a file over 50 MB. A file of another type copied straight to the bucket fails to ingest, with `Unsupported file type`. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. For the `bedrock-kb` backend, ingestion starts a Knowledge Base sync instead of indexing the file itself.
+The admin console's **Upload** offers only the types the use case's vector store supports, and the documents API refuses any other, as it does a file over 50 MB. A file of another type copied straight to the bucket fails to ingest, with `Unsupported file type`. A document too short to split, such as a single sentence, is kept as one passage; a document with no text at all gives none, and shows 0 chunks. For the `bedrock-kb` backend, ingestion starts a Knowledge Base sync instead of indexing the file itself.
 
 ## Knowledge indexes
 
