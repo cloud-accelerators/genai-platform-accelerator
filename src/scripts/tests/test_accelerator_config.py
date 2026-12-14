@@ -101,7 +101,8 @@ def test_shell_prints_assignments_for_eval(aws_setup, config_dir, monkeypatch, c
     monkeypatch.setattr(sys, "argv", ["accelerator_config.py", "test", "--shell"])
     accelerator_config.main()
     assert capsys.readouterr().out.splitlines() == [
-        "ENV=test", "REGION=eu-west-1", "APP=acme-genai", "STACK=AcmeGenai", "ACCOUNT=123456789012"]
+        "ENV=test", "REGION=eu-west-1", "APP=acme-genai", "STACK=AcmeGenai", "ACCOUNT=123456789012",
+        "export AWS_REGION=eu-west-1"]
 
 
 def test_shell_leaves_account_out_and_says_so_without_credentials(aws_setup, config_dir, monkeypatch, capsys):
@@ -110,5 +111,6 @@ def test_shell_leaves_account_out_and_says_so_without_credentials(aws_setup, con
     monkeypatch.setattr(sys, "argv", ["accelerator_config.py", "test", "--shell"])
     accelerator_config.main()
     out = capsys.readouterr()
-    assert out.out.splitlines() == ["ENV=test", "REGION=eu-west-1", "APP=genai-accelerator", "STACK=GenaiAccelerator"]
+    assert out.out.splitlines() == [
+        "ENV=test", "REGION=eu-west-1", "APP=genai-accelerator", "STACK=GenaiAccelerator", "export AWS_REGION=eu-west-1"]
     assert "ACCOUNT not set" in out.err

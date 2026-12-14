@@ -6,25 +6,8 @@ This runbook covers the most likely security events for this platform: API key o
 
 ---
 
-## API key compromised (authMode: api-key)
+## Before you start
 
-**Immediate actions — in this order:**
-
-**1. Revoke the key:**
-List usage plan keys to find the key ID:
-
-```bash
-aws apigateway get-usage-plan-keys \
-  --usage-plan-id {USAGE_PLAN_ID}
-```
-
-Delete the compromised key:
-
-```bash
-aws apigateway delete-api-key --api-key {KEY_ID}
-```
-
-**2. Check what the key was used for:**
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
@@ -32,69 +15,103 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-```bash
-aws logs filter-log-events \
-  --log-group-name /aws/lambda/${APP}-runtime-router \
-  --filter-pattern "{$.apiKeyId = \"KEY_ID\"}" \
-  --start-time $(( ($(date +%s) - 604800) * 1000 )) \
-  | jq '.events[].message | fromjson | {time: .timestamp, query: .query, userId: .userId}'
-```
+The audit log is the `${APP}-metrics` table. Each record has the caller's ID as `userId`, and the table's `byDate` index finds a day's records. `DAY` is the UTC day to look at; set it again for each earlier day you need:
 
-**3. Issue a new key to the legitimate holder:**
 ```bash
-aws apigateway create-api-key \
-  --name "partner-key-replacement" \
-  --enabled
-
-aws apigateway create-usage-plan-key \
-  --usage-plan-id {USAGE_PLAN_ID} \
-  --key-id {NEW_KEY_ID} \
-  --key-type API_KEY
+DAY=$(date -u +%Y-%m-%d)
 ```
 
 ---
 
-## Cognito token / session compromise (authMode: cognito or oidc)
+## API key compromised (authMode: api-key)
 
-**1. Invalidate all sessions for the affected user:**
+**Immediate actions — in this order:**
+
+**1. Revoke the key.** `KEY_ID` is the compromised key's ID, the Orchestration stack's `ApiKeyId` output for the deployment's own key. Deleting it stops every caller using it at once:
+
 ```bash
-aws cognito-idp admin-user-global-sign-out \
-  --user-pool-id {USER_POOL_ID} \
-  --username {USERNAME}
+KEY_ID=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Orchestration-${ENV} --query "Stacks[0].Outputs[?OutputKey=='ApiKeyId'].OutputValue" --output text)
+aws apigateway delete-api-key --region ${REGION} --api-key ${KEY_ID}
+```
+
+**2. Check what the key was used for.** Everyone holding the key is one caller, `api-key:<key ID>`, so its questions are the audit records with that `userId`:
+
+```bash
+aws dynamodb query --region ${REGION} \
+  --table-name ${APP}-metrics --index-name byDate \
+  --key-condition-expression "#d = :day" \
+  --filter-expression "userId = :uid" \
+  --expression-attribute-names '{"#d": "date"}' \
+  --expression-attribute-values "{\":day\": {\"S\": \"${DAY}\"}, \":uid\": {\"S\": \"api-key:${KEY_ID}\"}}" \
+  | jq '.Items[] | {time: .timestamp.S, useCase: .useCaseId.S, query: .query.S}'
+```
+
+**3. Issue a new key to the legitimate holder,** and add it to the deployment's usage plan. Add the new key's ID to `principalGroups` as `api-key:<new key ID>`, in place of the old one, and deploy Orchestration, so it gets the same groups:
+
+```bash
+USAGE_PLAN_ID=$(aws apigateway get-usage-plans --region ${REGION} --query "items[?name=='${APP}-usage-plan'].id" --output text)
+NEW_KEY_ID=$(aws apigateway create-api-key --region ${REGION} --name "${APP}-api-key-replacement" --enabled --query id --output text)
+aws apigateway create-usage-plan-key --region ${REGION} \
+  --usage-plan-id ${USAGE_PLAN_ID} \
+  --key-id ${NEW_KEY_ID} \
+  --key-type API_KEY
+aws apigateway get-api-key --region ${REGION} --api-key ${NEW_KEY_ID} --include-value --query value --output text
+```
+
+The last command prints the new key's value to send to its holder.
+
+---
+
+## Cognito token / session compromise (authMode: cognito)
+
+With `oidc`, users live in your identity provider: sign them out and disable them there. Step 3 works the same way, with their `sub` from the provider.
+
+Set `USER_EMAIL` to the user's sign-in name, their email address, first:
+
+```bash
+USER_POOL_ID=$(aws cloudformation describe-stacks --region ${REGION} --stack-name ${STACK}Security-${ENV} --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+```
+
+**1. Invalidate all sessions for the affected user.** Their refresh tokens stop working at once; ID tokens already issued last until they expire, within an hour:
+```bash
+aws cognito-idp admin-user-global-sign-out --region ${REGION} \
+  --user-pool-id ${USER_POOL_ID} \
+  --username ${USER_EMAIL}
 ```
 
 **2. Disable the account temporarily:**
 ```bash
-aws cognito-idp admin-disable-user \
-  --user-pool-id {USER_POOL_ID} \
-  --username {USERNAME}
+aws cognito-idp admin-disable-user --region ${REGION} \
+  --user-pool-id ${USER_POOL_ID} \
+  --username ${USER_EMAIL}
 ```
 
-**3. Check audit log for requests made under the compromised session:**
+**3. Check the audit log for requests made as them.** Their caller ID is their `sub`:
 ```bash
-aws dynamodb query \
-  --table-name ${APP}-metrics \
-  --index-name userId-index \
-  --key-condition-expression "userId = :uid" \
-  --expression-attribute-values '{":uid": {"S": "AFFECTED_USER_ID"}}' \
-  --scan-index-forward false \
-  --limit 100
+USER_SUB=$(aws cognito-idp admin-get-user --region ${REGION} --user-pool-id ${USER_POOL_ID} --username ${USER_EMAIL} --query "UserAttributes[?Name=='sub'].Value" --output text)
+aws dynamodb query --region ${REGION} \
+  --table-name ${APP}-metrics --index-name byDate \
+  --key-condition-expression "#d = :day" \
+  --filter-expression "userId = :uid" \
+  --expression-attribute-names '{"#d": "date"}' \
+  --expression-attribute-values "{\":day\": {\"S\": \"${DAY}\"}, \":uid\": {\"S\": \"${USER_SUB}\"}}" \
+  | jq '.Items[] | {time: .timestamp.S, useCase: .useCaseId.S, query: .query.S}'
 ```
 
 **4. Re-enable the account once the user confirms their credentials are secured:**
 ```bash
-aws cognito-idp admin-enable-user \
-  --user-pool-id {USER_POOL_ID} \
-  --username {USERNAME}
+aws cognito-idp admin-enable-user --region ${REGION} \
+  --user-pool-id ${USER_POOL_ID} \
+  --username ${USER_EMAIL}
 ```
 
 ---
 
 ## Unusual query volume / suspected abuse
 
-**1. Check for anomalous users in the audit log:**
+**1. Find the callers using the most tokens.** The budget counters in `${APP}-cost-budgets` hold each caller's tokens for each UTC day:
 ```bash
-aws dynamodb scan \
+aws dynamodb scan --region ${REGION} \
   --table-name ${APP}-cost-budgets \
   --filter-expression "begins_with(budgetKey, :prefix)" \
   --expression-attribute-values "{\":prefix\":{\"S\":\"user:\"}}" \
@@ -112,6 +129,8 @@ aws dynamodb update-item --region ${REGION} \
   --expression-attribute-values "{\":max\":{\"N\":\"999999999\"}}"
 ```
 
+The block lasts until midnight UTC, when a new day's counter starts.
+
 **3. For sustained abuse, add a WAF rule to block the source IP:**
 
 Go to **AWS WAF → Web ACLs → <appName>-waf → Rules → Add rule → IP set rule**.
@@ -123,15 +142,16 @@ Go to **AWS WAF → Web ACLs → <appName>-waf → Rules → Add rule → IP set
 The WAF rate-based rule blocks IPs exceeding the configured threshold. Check what's being blocked:
 
 ```bash
-aws wafv2 get-sampled-requests \
-  --web-acl-arn {WAF_ACL_ARN} \
+WAF_ACL_ARN=$(aws wafv2 list-web-acls --region ${REGION} --scope REGIONAL --query "WebACLs[?Name=='${APP}-waf'].ARN" --output text)
+aws wafv2 get-sampled-requests --region ${REGION} \
+  --web-acl-arn ${WAF_ACL_ARN} \
   --rule-metric-name RateLimit \
   --scope REGIONAL \
   --time-window Start=$(( $(date +%s) - 3600 )),End=$(date +%s) \
   --max-items 100
 ```
 
-If the blocked traffic is legitimate (e.g. a batch integration), temporarily raise the rate limit in WAF or whitelist the source IP.
+If the blocked traffic is legitimate (e.g. a batch integration), temporarily raise the rate limit in WAF or allow the source IP.
 
 ---
 
@@ -164,5 +184,5 @@ aws logs filter-log-events \
 
 1. Document what happened, when it was detected, and what actions were taken
 2. Review CloudTrail for the same period — check for IAM or config changes that coincide with the incident
-3. Rotate any credentials that were or may have been exposed (Jira tokens, Slack webhooks, API keys)
+3. Rotate any credentials that were or may have been exposed: API keys, and MCP server keys in Secrets Manager
 4. Review the `<appName>-metrics` audit log for the affected time window to understand the full scope

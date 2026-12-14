@@ -212,7 +212,7 @@ export class AcceleratorApi extends Construct {
         new cdk.CfnOutput(stack, "ApiKeyId", {
           value: apiKey.keyId,
           exportName: names.name("api-key-id"),
-          description: "Retrieve value: aws apigateway get-api-key --api-key-id {id} --include-value",
+          description: "Retrieve value: aws apigateway get-api-key --api-key {id} --include-value",
         });
         break;
       }

@@ -40,7 +40,7 @@ The standard agent is the platform's no-code agent: registering a `strands` use 
 - **Long-term memory:** at the start of a conversation, the user's preferences from AgentCore Memory are added to the instructions, as context about the user rather than a source of facts, and what the user asks for now comes before a remembered preference ([Memory](#memory)).
 - **Tools:** `search_knowledge_base`, always, which searches the use case's own index and backend for `ragTopK` passages through `inbound-rag`; the model decides when to search, with what query and how often. Plus the tools of the AgentCore Gateway targets and MCP servers the use case's `allowedTools` names ([Which agents get the tools](#which-agents-get-the-tools)).
 
-It returns the answer, its sources, the passages it retrieved (which the judge checks), its token use and whether the guardrail intervened. The router then applies the judge, human review, the semantic cache, budgets and the audit record as for any runtime.
+It returns the answer, its sources, the passages it retrieved (which the judge checks), its token use and whether the guardrail intervened. The async post-processor then applies the judge, human review, the semantic cache, the token budgets and the audit record, as for any agent runtime.
 
 **What it doesn't do.** It's a single agent with Strands' standard loop: the model calls tools until it can answer. It has no tools of its own beyond the knowledge base search, no planning step or sub-agents, and doesn't stream: answers arrive whole, asynchronously. For work across several use cases, use a [pipeline](../guides/building-pipelines.md).
 
@@ -48,7 +48,7 @@ It returns the answer, its sources, the passages it retrieved (which the judge c
 
 | Need | Use |
 |---|---|
-| An agent loop AWS runs, with no container to maintain | AgentCore Harness, planned as the `managed-agent` runtime ([ADR-024](adr/ADR-024-managed-agent-runtime.md)) |
+| An agent loop AWS runs, with no container to maintain | The `managed-agent` runtime, on AgentCore Harness ([building a `managed-agent` use case](../guides/building-agents.md#building-a-managed-agent-use-case)) |
 | Answers from documents, plus tools you connect | The standard agent |
 | Tools or logic written in code, short-running (under 15 minutes) | A dedicated agent Lambda (`strandsAgentFunctionName`); it receives the same request, including `conversationHistory` ([building a `strands` use case](../guides/building-agents.md#building-a-strands-use-case)) |
 | Your own agent image | Bring your own agent container, planned ([requirements](../requirements.md)) |
@@ -84,7 +84,7 @@ Filing memories per session costs some consolidation: a preference stated in two
 
 ### Identity (WorkloadIdentity)
 
-The Lambdas that call the Runtime (the runtime router and the agent dispatcher) are granted `bedrock-agentcore:InvokeAgentRuntimeForUser` and pass the signed-in caller's ID, so each agent session runs for that user. Long-term memory is kept per user by the platform itself, which keeps each user's memories apart for each use case ([Memory](#memory)).
+The Lambdas that call the Runtime (the runtime router, the agent dispatcher and the pipeline executor) are granted `bedrock-agentcore:InvokeAgentRuntimeForUser` and pass the signed-in caller's ID, so each agent session runs for that user. Long-term memory is kept per user by the platform itself, which keeps each user's memories apart for each use case ([Memory](#memory)).
 
 ---
 
@@ -220,7 +220,7 @@ Anyone allowed to call the Gateway can send any header, so a tool must always ch
 AgentCore's Code Interpreter is a sandboxed Python execution environment built into the Runtime. Agents can write and execute code without you provisioning compute.
 
 **Why it's not included by default:**
-- The current use cases (HR assistant, contract review, research via knowledge base) don't require code execution
+- Use cases that answer from documents don't need code execution
 - Adds attack surface — even sandboxed arbitrary computation carries risk
 - Per-execution cost accumulates at scale
 
@@ -233,8 +233,8 @@ AgentCore's Code Interpreter is a sandboxed Python execution environment built i
 AgentCore's Browser tool provides a managed headless browser. Agents can navigate pages, extract content, and interact with web interfaces.
 
 **Why it's not included by default:**
-- Current use cases are knowledge-base-grounded (private enterprise documents). Mixing web content introduces uncontrolled external data, raising hallucination risk and conflicting with enterprise data governance.
+- Use cases that answer from private documents don't need it. Mixing web content introduces uncontrolled external data, raising hallucination risk and conflicting with enterprise data governance.
 - In regulated environments, uncontrolled web access by an AI agent is a compliance concern.
 - Non-trivial latency and cost per page load.
 
-**When to add it:** the research assistant use case, if current-information web access is genuinely needed alongside KB retrieval. Pair with Guardrails to constrain what the agent can do with retrieved web content, and consider a scoped allowlist of approved domains rather than open web access.
+**When to add it:** an agent that genuinely needs current information from the web alongside its knowledge base. Pair with Guardrails to constrain what the agent can do with retrieved web content, and consider a scoped allowlist of approved domains rather than open web access.

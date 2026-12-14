@@ -12,8 +12,8 @@ Alarms on the daily checks and the nightly evaluation go back to `OK` by themsel
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
 ```bash
+export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
-export AWS_PAGER="" AWS_REGION=${REGION}
 ```
 
 ---

@@ -62,7 +62,7 @@ The judge's prompts keep each question, answer, correct answer and passage insid
 | `ContextRecall` | < 0.65 | `GenAIAccelerator/Evaluation` |
 | `Faithfulness` | < 0.75 | `GenAIAccelerator/Evaluation` |
 
-Scores are on a 0–1 scale. The thresholds are the same for every use case. Change one with `evaluationThresholds` in your config ([configuration reference](../configuration.md#evaluation)) and deploy the Observability stack; the Lambda's emails and the alarms use the same values. Answer relevancy compares the question with questions generated from the answer, using Titan Text Embeddings v2, which scores questions that mean the same thing around 0.5–0.7; hence its default is lower than the usual RAGAS 0.70. To set a threshold from your own baseline, run the evaluation for a few nights, then set it a little below the lowest normal score. The Lambda publishes each score twice: for the use case (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic.
+Scores are on a 0–1 scale. The thresholds are the same for every use case. Change one with `evaluationThresholds` in your config ([configuration reference](../configuration.md#evaluation)) and deploy the Observability stack; the Lambda's emails and the alarms use the same values. Answer relevancy compares the question with questions generated from the answer, using the embedding model (`embeddingModelId`). The default, Titan Text Embeddings v2, scores questions that mean the same thing around 0.5–0.7; hence its default is lower than the usual RAGAS 0.70. To set a threshold from your own baseline, run the evaluation for a few nights, then set it a little below the lowest normal score. The Lambda publishes each score twice: for the use case (`UseCaseId` and `Environment` dimensions), and for the whole environment (`Environment` only). The alarms watch the environment-wide score with the `Minimum` statistic.
 
 A fixed threshold misses a score that falls a long way but stays above it, so each run is also compared with the use case's last one, and two more metrics alarm:
 
@@ -214,10 +214,10 @@ CloudWatch metrics are retained for 15 months. To view score trends:
 
 ```
 Namespace:  GenAIAccelerator/Evaluation
-Dimensions: UseCaseId = my-use-case, Environment = dev       (one use case)
-            Environment = dev                               (every use case; the alarms' series)
+Dimensions: UseCaseId = my-use-case, Environment = <env>     (one use case)
+            Environment = <env>                             (every use case; the alarms' series)
 Metrics:    Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall,
             ScoreDrop, FailedQuestionRatio
 ```
 
-Set the period to 1 day and view as a line graph to see trends over time. A sudden drop on a specific date usually correlates with a document, prompt, model or dataset change; check when the use case was last changed and by whom (its `updatedAt` and `updatedBy`), the ingestion table and config for that date. Scores from before per-use-case evaluation scored the dataset's own passages, not retrieval, so expect a step change when it started.
+Set the period to 1 day and view as a line graph to see trends over time. A sudden drop on a specific date usually correlates with a document, prompt, model or dataset change; check when the use case was last changed and by whom (its `updatedAt` and `updatedBy`), the ingestion table and config for that date.

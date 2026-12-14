@@ -28,16 +28,15 @@ Check CloudWatch Logs on the runtime router:
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-runtime-router \
-  --filter-pattern "budget_exceeded" \
+  --filter-pattern "?budget_exceeded ?use_case_budget_exceeded" \
   --start-time $(( ($(date +%s) - 3600) * 1000 ))
 ```
 
-The log entry includes `key`, `used`, and `budget` fields. The key format tells you which budget was hit:
+Each entry includes `used` and `budget`. A per-use-case budget logs `use_case_budget_exceeded`, with `use_case_id`. The others log `budget_exceeded`, with a `key` that tells you which budget was hit:
 
 | Key pattern | Budget type |
 |---|---|
 | `global:{date}` | Global |
-| `usecase:{useCaseId}:{date}` | Per-use-case |
 | `user:{userId}:{date}` | Per-user |
 
 To check current usage directly:
@@ -201,4 +200,4 @@ done
 | Small team pilot (< 50 users) | 5,000,000 | 100,000 |
 | Production (hundreds of users) | 50,000,000+ | 200,000 |
 
-Tokens consumed depend heavily on `maxTokens`, model choice, and whether streaming is enabled. Monitor actual usage for one week before setting production limits.
+Tokens consumed depend heavily on `maxTokens`, the model, and how many passages each prompt carries (`ragTopK`). Monitor actual usage for one week before setting production limits.

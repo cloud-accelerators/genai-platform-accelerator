@@ -98,7 +98,7 @@ With `oidc`, the groups come from your identity provider's groups or app roles i
 
 ## A test user for scripts
 
-To call the API from the command line, for example to try the examples in the README or [getting started](../examples/README.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it in the first administrator group, so it can register use cases, with its password and MFA secret in `~/.accelerator`; if you've run them, skip to getting a token.
+To call the API from the command line, for example to try the README's commands or [the examples](../examples/README.md), use a test user with no inbox: `system-test@example.com`, the user the [system tests](../guides/testing.md#system-tests) sign in as. A system test run creates it in the first administrator group, so it can register use cases, with its password and MFA secret in `~/.accelerator`; if you've run them, skip to getting a token.
 
 To create it by hand instead, with an address that isn't a real person's account. The `!` in the password is in single quotes because inside double quotes zsh reads it as a history reference:
 

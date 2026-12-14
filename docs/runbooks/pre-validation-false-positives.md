@@ -25,7 +25,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-The user sees `400` with one of the messages above. The router counts each refusal in the `PreValidationRejected` metric. The Lambda logs the language and personal data refusals (replace the prefix if your `appName` isn't the default):
+The user sees `400` with one of the messages above. The router counts each refusal in the `PreValidationRejected` metric. The Lambda logs the language and personal data refusals:
 
 ```bash
 aws logs filter-log-events \

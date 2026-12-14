@@ -35,7 +35,14 @@ Access to Bedrock serverless models is enabled by default in commercial Regions 
 
 Amazon models such as Titan Embeddings and Amazon Rerank 1.0 aren't sold through Marketplace and need none of these steps.
 
-**A rerank model** such as Cohere Rerank 3.5 has no playground. Call it once as an admin in `rerankRegion` instead, after setting the variables from `accelerator_config.py` above (this costs a fraction of a cent):
+Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
+
+```bash
+export AWS_PAGER=""
+eval "$(python src/scripts/accelerator_config.py dev --shell)"
+```
+
+**A rerank model** such as Cohere Rerank 3.5 has no playground. Call it once as an admin in `rerankRegion` instead (this costs a fraction of a cent):
 
 ```bash
 export RERANK_REGION="$(jq -r '.rerankRegion // empty' src/infra/config/env.${ENV}.json)"
@@ -209,7 +216,7 @@ If you receive `ValidationException` ("on-demand throughput isn't supported") or
 
 The Accelerator uses `amazon.titan-embed-text-v2:0` for semantic cache and ingestion embeddings. Amazon models are enabled by default and need no Marketplace subscription or use-case form. `embeddingModelId` can also be Titan Text Embeddings v1, or Cohere Embed English or Multilingual v3; synth fails on any other, because the platform has to speak each model's request format. A Cohere model needs enabling once, like any third-party model ([First-time model access](#first-time-model-access)).
 
-**Vectors from two models are never compared.** Every vector in S3 Vectors or OpenSearch Serverless, reviewed answers included, and every cached answer, records the model that made it, and searches only compare with the current model's. Vectors and cached answers stored before this was recorded (before 18-11-2026) count as the current model's. So a model change can't give meaningless matches, but a document isn't found again until it's been re-ingested with the new model. A Bedrock Knowledge Base embeds documents itself, with the model it was created with.
+**Vectors from two models are never compared.** Every vector in S3 Vectors or OpenSearch Serverless, reviewed answers included, and every cached answer, records the model that made it, and searches only compare with the current model's. So a model change can't give meaningless matches, but a document isn't found again until it's been re-ingested with the new model. A Bedrock Knowledge Base embeds documents itself, with the model it was created with.
 
 ### Changing the embedding model
 

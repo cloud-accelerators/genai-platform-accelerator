@@ -7,6 +7,7 @@ Bedrock Guardrails sit between the platform and the Bedrock model. They can bloc
 The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages.
 
 Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
+- **Competitor blocking** — blocks positive promotion or recommendation of the names in `competitorNames`
 - **Topic denial** — blocks queries on denied topics (e.g. "legal advice", "medical diagnosis")
 - **PII blocking** — blocks requests containing certain PII types (e.g. credit card numbers)
 - **PII anonymisation** — replaces PII in user questions with placeholders such as `{EMAIL}` before they reach the model. Answers aren't anonymised, because they come from your own documents
@@ -48,7 +49,7 @@ A legitimate query is being matched to a denied topic.
 
 **Fix options:**
 
-1. **Narrow the topic definition** — update the topic description in Bedrock Guardrails console to be more specific. Topic descriptions guide the semantic matching.
+1. **Narrow the topic** — each entry in `guardrail.deniedTopics` becomes a topic defined as "Requests related to *(entry)*", so make the entry more specific, such as "legal advice on litigation" in place of "legal advice", and redeploy the Security stack. Don't edit the topic in the Bedrock console: the next deploy writes it back.
 
 2. **Remove the topic** — if the denied topic is not relevant to this deployment:
    ```json

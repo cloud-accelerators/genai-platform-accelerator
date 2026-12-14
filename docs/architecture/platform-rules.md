@@ -33,7 +33,7 @@ Boundary rules:
 - Reviewers have `hitlTimeoutHours` to decide, 24 hours by default (the Step Functions task-token timeout).
 
 ### Cache and sessions
-- Cached answers are scoped to one use case and matched at `similarityThreshold` (default 0.92); they last 24 hours.
+- Cached answers are scoped to one use case and matched at `similarityThreshold` (default 0.92); they last `semanticCacheTtlSeconds` (default 24 hours).
 - The cache is skipped when a conversation has earlier turns, since context changes the right answer.
 - A `strands` answer given the user's long-term memories isn't cached: the cache is shared by everyone who asks the use case, so it would pass one person's circumstances to another.
 - An agent's answer isn't cached if any tool other than document search ran while it was being produced, in any agent step of a pipeline too: the tool may have acted for that user or read live data. An agent Lambda that doesn't report its tool calls (`steps`) counts as having used one.

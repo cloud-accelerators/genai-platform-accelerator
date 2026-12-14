@@ -28,7 +28,7 @@ sequenceDiagram
     participant SC as semantic-cache
     participant SR as simple-rag
     participant IR as inbound-rag
-    participant VS as Vector Store (OpenSearch Serverless · S3 Vectors)
+    participant VS as Vector Store (S3 Vectors · OpenSearch Serverless · Knowledge Base)
     participant BR as Bedrock
     participant LJ as llm-judge
     participant DDB as DynamoDB
@@ -110,7 +110,7 @@ sequenceDiagram
     end
 
     SFN->>AD: DispatchAgent task (12-min Lambda timeout)
-    AD->>RT: invoke runtime Lambda
+    AD->>RT: invoke the shared container or agent Lambda
     RT-->>AD: {answer, sources, tokenUsage}
     AD-->>SFN: task success
 
@@ -129,7 +129,6 @@ sequenceDiagram
 ```
 
 Results are stored in `<appName>-async-results` with a 24-hour TTL. If the judge score is below threshold, `async-postprocessor` starts the HITL Workflow SFN before writing the final result.
-
 
 ---
 
@@ -184,7 +183,7 @@ sequenceDiagram
     QS-->>C: 200 {status: COMPLETED, answer, sources, judgeScore}
 ```
 
-`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Steps don't read the conversation's earlier turns: each gets the original question and the previous step's output. The question and final answer are saved to the conversation like any other. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
+`llm-judge` runs once on the **final step output only** — intermediate step answers are not individually scored. Each step gets the original question, the earlier steps' answers and the conversation's earlier turns. The question and final answer are saved to the conversation like any other. WebSocket push works identically to `strands` — include `connectionId` in the POST body to receive the result as a push rather than polling.
 
 See [ADR-013](adr/ADR-013-pipeline-streaming-not-supported.md) for why the pipeline runtime does not support token streaming.
 
@@ -263,6 +262,6 @@ sequenceDiagram
     SFN-->>SFN: Done (HitlReviewApproved or HitlReviewRejected)
 ```
 
-**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early (an earlier 2-hour heartbeat did, until 03-11-2026). If the expert can't be notified, it transitions to `HitlReviewFailed` instead. Either way, the `<appName>-hitl-workflow-failed` alarm emails.
+**Timeout:** if no review decision is submitted within 24 hours the SFN transitions to `HitlReviewTimeout` (Fail state). There is no heartbeat timeout: nothing sends heartbeats while a reviewer decides, so one would end every review early. If the expert can't be notified, it transitions to `HitlReviewFailed` instead. Either way, the `<appName>-hitl-workflow-failed` alarm emails.
 
 **Adding an answer to the knowledge base:** the answer is saved for the feedback loop only once the approval has gone through, so a decision that fails and is tried again never adds one. While the workflow waits, the decision carries it and `SaveCorrection` writes it; Step Functions retries the write, and if it still fails, the user is told and the run ends in `CorrectionNotSaved`. After the review window, `hitl-review-api` writes it once the decision is recorded. The feedback loop then adds it only if the review is still approved with the same question and answer.

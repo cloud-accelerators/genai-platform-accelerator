@@ -42,7 +42,7 @@ All source code lives under `src/`; docs, config and tooling stay at the root. T
 ```
 src/
   infra/lib/stacks/       CDK stacks — read these to understand infrastructure:
-                          foundation (S3, SQS, DynamoDB, vector store + Bedrock KB, ECR, AgentCore Memory),
+                          foundation (S3, SQS, DynamoDB, vector store + Bedrock KB, AgentCore Memory),
                           security (WAF, Cognito, Guardrails, AgentCore Identity),
                           knowledge (RAG, LLM-as-Judge, HITL escalation, feedback loop),
                           orchestration (REST API, router, runtimes, registry, ingestion, eval),

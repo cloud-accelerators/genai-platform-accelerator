@@ -63,7 +63,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AWS setup's), `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack).
+It reads your config and sets `ENV`, `REGION` (the config's `region`, or your AWS setup's), `APP` (your `appName`, so `${APP}-metrics` is the metrics table), `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack) and `ACCOUNT` (the account your AWS credentials are for; left out, with a message, when they don't work). It also exports `AWS_REGION` as `REGION`, so AWS CLI commands without `--region` go to your deployment's Region.
 
 ### Once per account and Region
 
@@ -220,10 +220,10 @@ With `oidc`, users and their groups or app roles live in your identity provider 
 
 ### The golden dataset
 
-The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](documents-and-knowledge-indexes.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for your own use cases, and a teardown deletes them with the knowledge bucket. For a use case `policy-assistant`:
+The nightly evaluation asks each simple-rag use case the questions in its own golden dataset, at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket, and scores what it retrieves and answers. The dataset belongs to the use case, not its index: use cases sharing an index each need their own, and a dataset stays put when its use case moves to another index, so check it still fits ([changing a use case's index](documents-and-knowledge-indexes.md#knowledge-indexes)). A use case without one isn't evaluated and the evaluation alarms can't see it, so upload one for each use case that matters, from the admin console (the use case's Documents screen, Golden dataset) or as below; the dashboard counts the simple-rag use cases still without one. Nothing uploads them for your own use cases, and a teardown deletes them with the knowledge bucket. With your use case's ID in place of `my-use-case`:
 
 ```bash
-aws s3 cp ./golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/policy-assistant/golden-dataset.jsonl --region ${REGION}
+aws s3 cp ./golden-dataset.jsonl s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/my-use-case/golden-dataset.jsonl --region ${REGION}
 ```
 
 Write its questions about the use case's documents; the `/golden-dataset` skill in Claude Code walks through writing one, and the [example use cases](../examples/README.md) include a sample to try. [RAGAS Evaluation Alerts](../runbooks/ragas-evaluation.md) explains what the scores measure, how to run the evaluation by hand, and how to set its thresholds.
@@ -264,10 +264,10 @@ Re-run the system tests after any update.
 
 ### Deploying a new release
 
-Deploy production only from a release tag, and read the release's [changelog](../../CHANGELOG.md) entry first: a breaking change says what to change in your configuration. Name the five platform stacks: `--all` would also deploy the example stacks, which never go in production. Switch to the release's tag first (here `v0.8.0`), then back to `main` afterwards:
+Deploy production only from a release tag, and read the release's [changelog](../../CHANGELOG.md) entry first: a breaking change says what to change in your configuration. Name the five platform stacks: `--all` would also deploy the example stacks, which never go in production. Switch to the release's tag first (here `v0.10.0`), then back to `main` afterwards:
 
 ```bash
-git switch --detach v0.8.0
+git switch --detach v0.10.0
 export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py prod --shell)"
 (cd src/infra && npx cdk diff ${STACK}Foundation-${ENV} ${STACK}Security-${ENV} ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --context env=${ENV})

@@ -113,7 +113,7 @@ The three places where sensitive values do exist:
 
 | What | Storage | Notes |
 |---|---|---|
-| API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key-id {id} --include-value`. Never stored in code or config files. |
+| API Gateway API key (`authMode=api-key`) | AWS-managed | Only the key ID is emitted as a CloudFormation output. The key value is retrieved post-deploy: `aws apigateway get-api-key --api-key KEY_ID --include-value`, with the `ApiKeyId` output as `KEY_ID`. Never stored in code or config files. |
 | Deployment config (`env.<env>.json`) | Local disk only | Never committed. Contains infra IDs and email addresses — not credentials, but sensitive enough to keep out of source control. |
 | OIDC issuer URL and audience (`authMode=oidc`) | `env.<env>.json` → Lambda env var | Not truly secret (both are public OIDC metadata), but appear as plaintext Lambda environment variables. |
 

@@ -167,7 +167,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack). It reads `env.dev.json` once, so run it again after changing `appName` or `region`; until then, commands use the old names.
+It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` is the metrics table) and `STACK` (the start of every stack name, so `${STACK}Orchestration-${ENV}` is the Orchestration stack), and exports `AWS_REGION`, so AWS CLI commands go to your deployment's Region. It reads `env.dev.json` once, so run it again after changing `appName` or `region`; until then, commands use the old names.
 
 Every later command in these docs runs this way: from the repository root, with the virtual environment active (`source .venv/bin/activate`) and these variables set. A new terminal, such as one opened while a deploy runs, needs both again. Without the virtual environment, `pytest` and the scripts can run from another Python install and fail with errors such as `No module named 'pyotp'`.
 

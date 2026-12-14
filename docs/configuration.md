@@ -1,10 +1,10 @@
 # Configuration reference
 
-The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `src/infra/config/env.<env>.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For use-case registration fields see [Building use cases](guides/building-use-cases.md) and the [API reference](api-reference.md).
+The Accelerator's configuration is split across two layers. Infrastructure configuration — networking, model IDs, thresholds, and feature flags — lives in `src/infra/config/env.<env>.json` and is read at CDK deploy time. Use-case configuration — runtime selection, knowledge index, system prompt, and per-use-case overrides — is registered at runtime via `POST /registry` and never requires a redeploy. This document covers the infrastructure layer only. For the fields a use case can have, see [Use case fields](use-case-fields.md); for registering one, [Building use cases](guides/building-use-cases.md).
 
 This page lists each setting and what it does. Where a choice needs more explaining, a guide does it: [Choosing a Network Setup](guides/choosing-a-network.md), [Sign-in and Access](guides/sign-in-and-access.md) and [Choosing a Vector Store](guides/choosing-a-vector-store.md).
 
-All fields live in `src/infra/config/env.<env>.json`, named after the environment, such as `env.dev.json` (copy it from `env.example.json`). TypeScript types are in [infra/lib/config.ts](../src/infra/lib/config.ts). Write true/false settings without quotes, such as `"enablePiiScrubbing": true`: the stacks refuse `"true"` or `"false"` written as text, which would otherwise count as on.
+All fields live in `src/infra/config/env.<env>.json`, named after the environment, such as `env.dev.json` (copy it from `env.example.json`). TypeScript types are in [src/infra/lib/config.ts](../src/infra/lib/config.ts). Write true/false settings without quotes, such as `"enablePiiScrubbing": true`: the stacks refuse `"true"` or `"false"` written as text, which would otherwise count as on.
 
 Every option has been deployed to an AWS account and checked by the [system tests](guides/testing.md#system-tests), except those with an [open issue labelled untested-path](../../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path). Try one of those in your own dev account before relying on it; reports and help with them are especially welcome.
 
@@ -60,7 +60,7 @@ Email addresses for CloudWatch alarm notifications and HITL review requests — 
 | Field | Type | Required | Scope | Description |
 |---|---|---|---|---|
 | `alarmEmailAddress` | string | Yes | Global | Email address subscribed to CloudWatch alarm notifications when the Observability stack deploys. Confirm the subscription email afterwards |
-| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `<appName>-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately; see Getting Started step 5 in the README |
+| `hitlNotificationEmail` | string | Yes | Global | Email subscribed to HITL review requests (the `<appName>-hitl-expert` topic) when the Orchestration stack deploys. Confirm the subscription email afterwards. Review outcomes for requesters are subscribed separately ([notification emails](guides/deployment.md#notification-emails)) |
 
 ---
 
@@ -157,13 +157,13 @@ A pipeline's steps use their own `ragTopK` and `maxTokens`, but the pipeline's `
 
 ## Evaluation
 
-Nightly quality evaluation schedule, whether it runs, and the scores that alarm. Each use case's golden dataset goes at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket; there's no setting for it ([maintaining the golden dataset](runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)). `goldenDatasetS3Key`, which named one dataset for the whole deployment, was removed, and synth stops with an error while it's still set.
+Nightly quality evaluation schedule, whether it runs, and the scores that alarm. Each use case's golden dataset goes at `eval/{useCaseId}/golden-dataset.jsonl` in the knowledge bucket; there's no setting for it ([maintaining the golden dataset](runbooks/ragas-evaluation.md#maintaining-the-golden-dataset)).
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
-| `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, 90-day retention). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
-| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Long text is checked in overlapping parts. If any part can't be checked, that question or answer is stored as `[SCRUB_FAILED]`, never as it was written, and `PiiScrubFailed` is counted ([metrics](guides/alarms-and-metrics.md#dimensions)). Adds ~100–300 ms per audit write, and more for text over 24,000 characters. Comprehend checks the text as English, so it can miss personal data in other languages. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't.. |
-| `evaluationMode` | `"ragas"` \| `"disabled"` | `"ragas"` | Global | Whether the nightly evaluation runs: `"ragas"` scores each `simple-rag` use case that has a golden dataset with RAGAS-style metrics, and `"disabled"` turns it off. Synth refuses any other value, including `"bedrock"` and `"both"`, which were removed |
+| `enableInvocationLogging` | boolean | `false` | Global | Log every Bedrock request and response body to CloudWatch (`/aws/bedrock/model-invocations`, kept for `logRetentionDays`). **Account-level singleton** — there is only one Bedrock logging configuration per account per region. Deploying this will overwrite any existing configuration set by another stack or team, and vice versa. Applies to all Bedrock calls in the region, not just Accelerator calls. Adds ~$0.75/GB CloudWatch Logs ingestion cost. |
+| `enablePiiScrubbing` | boolean | `false` | Global | Run Comprehend `DetectPiiEntities` on every `query` and `answer` before writing to the audit log (`METRICS_TABLE`). Replaces detected entities with `[REDACTED:<TYPE>]` tokens. Recommended for GDPR/HIPAA deployments where audit logs must not contain identifiable personal data. Long text is checked in overlapping parts. If any part can't be checked, that question or answer is stored as `[SCRUB_FAILED]`, never as it was written, and `PiiScrubFailed` is counted ([metrics](guides/alarms-and-metrics.md#dimensions)). Adds ~100–300 ms per audit write, and more for text over 24,000 characters. Comprehend checks the text as English, so it can miss personal data in other languages. Enabling this also grants `comprehend:DetectPiiEntities` to the runtime-router and async-postprocessor Lambdas, and creates the Comprehend VPC endpoint (~$15/month) if pre-validation hasn't. |
+| `evaluationMode` | `"ragas"` \| `"disabled"` | `"ragas"` | Global | Whether the nightly evaluation runs: `"ragas"` scores each `simple-rag` use case that has a golden dataset with RAGAS-style metrics, and `"disabled"` turns it off. Synth refuses any other value |
 | `evaluationSchedule` | string | `cron(0 2 * * ? *)` | Global | CloudWatch Events schedule for the nightly evaluation, which then evaluates every active simple-rag use case with a golden dataset |
 | `evaluationThresholds` | object | `faithfulness` 0.75, `answerRelevancy` 0.45, `contextPrecision` 0.65, `contextRecall` 0.65 | Global | Scores (0–1) below which the RAGAS evaluation alarms and emails, the same for every use case. Set only the metrics you want to change; the others keep their defaults. Answer relevancy's default is low because Titan Text Embeddings v2 scores questions that mean the same thing around 0.5–0.7. Synth refuses an unknown metric or a value outside 0–1. See [RAGAS Evaluation Alerts](runbooks/ragas-evaluation.md#alert-thresholds) |
 
@@ -196,8 +196,8 @@ The guardrail masks the types in `piiTypesToAnonymize` only in what the user typ
 | `managed-agent` | Masked with the guardrail before they're sent to the AgentCore Harness. Its answer is checked once the Harness has finished ([ADR-024](architecture/adr/ADR-024-managed-agent-runtime.md)) |
 | `pipeline` | Each step masks as its own runtime does |
 | `simple-rag` | Sent to the model as guarded content, which the guardrail checks and masks |
-| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail, as the example research assistant does |
-| `strands`, in the shared container | The same |
+| `strands`, in an agent Lambda | Decided by the agent's code. `history_messages()` and `user_content()` in the shared utils mark them for the guardrail |
+| `strands`, in the shared container | Sent to the model as guarded content, which the guardrail checks and masks |
 
 **Stored copies aren't masked.** The conversation, the audit record (unless `enablePiiScrubbing` is on), human reviews, async results and Step Functions history keep the question as the user typed it ([where each is kept, and for how long](runbooks/managing-users.md#what-an-erasure-request-deletes)). Masking text once and storing only the masked text is planned (see the [requirements](requirements.md)).
 
@@ -330,7 +330,7 @@ Each `McpServerConfig` entry:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `headers` | object | No | HTTP headers sent on every request. A value is either the text to send, or `{ "secret": "<name or ARN>" }` to send a Secrets Manager secret's value. The container reads secrets each time it connects, so a rotated key is used from its next connection, and Orchestration lets the runtime role read only the secrets named here. Synth refuses the old `${ENV_VAR}` form, which the container's environment could never supply |
+| `headers` | object | No | HTTP headers sent on every request. A value is either the text to send, or `{ "secret": "<name or ARN>" }` to send a Secrets Manager secret's value. The container reads secrets each time it connects, so a rotated key is used from its next connection, and Orchestration lets the runtime role read only the secrets named here. Synth refuses a `${ENV_VAR}` value, which the container's environment can't supply |
 | `name` | string | Yes | The server's name, unique among `mcpServers`: shown in logs, and how a use case's `allowedTools` names it (`mcp:<name>`). Renaming a server takes it away from the use cases that name it until they're changed |
 | `transport` | `"streamable-http"` \| `"sse"` | No | How the container connects. Default `"streamable-http"`, MCP's current transport. Use `"sse"` only for a server that offers just the older HTTP+SSE transport, which MCP replaced in 2025 |
 | `url` | string | Yes | The server's MCP endpoint, starting `https://`, such as `https://mcp.example.com/mcp` (its SSE endpoint with `transport: "sse"`). It must be reachable from where the AgentCore Runtime runs: through the VPC's egress, such as a NAT, with `agentcoreInVpc: true`, or over the internet with `false` |
@@ -356,11 +356,14 @@ For the Gateway switching guide, see [docs/architecture/agentcore.md](architectu
 
 To switch it on:
 
-1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (the `aws/spans` log group, billed as log ingestion). That includes the accelerator's own Lambda, API Gateway and Step Functions traces as well as anything else in the account. Replace `REGION` and `ACCOUNT_ID`:
+1. Turn on CloudWatch Transaction Search in the account and Region. It's a one-time, account-wide setting: every X-Ray trace in that Region is then stored in CloudWatch Logs (the `aws/spans` log group, billed as log ingestion). That includes the accelerator's own Lambda, API Gateway and Step Functions traces as well as anything else in the account. With `REGION` and `ACCOUNT` set as in [set up the variables](guides/deployment.md#set-up-the-variables):
 
    ```bash
-   aws logs put-resource-policy --region ${REGION} --policy-name TransactionSearchXRayAccess \
-     --policy-document '{"Version":"2012-10-17","Statement":[{"Sid":"TransactionSearchXRayAccess","Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":"logs:PutLogEvents","Resource":["arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*","arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/application-signals/data:*"],"Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:xray:REGION:ACCOUNT_ID:*"},"StringEquals":{"aws:SourceAccount":"ACCOUNT_ID"}}}]}'
+   POLICY=$(cat <<EOF
+   {"Version":"2012-10-17","Statement":[{"Sid":"TransactionSearchXRayAccess","Effect":"Allow","Principal":{"Service":"xray.amazonaws.com"},"Action":"logs:PutLogEvents","Resource":["arn:aws:logs:${REGION}:${ACCOUNT}:log-group:aws/spans:*","arn:aws:logs:${REGION}:${ACCOUNT}:log-group:/aws/application-signals/data:*"],"Condition":{"ArnLike":{"aws:SourceArn":"arn:aws:xray:${REGION}:${ACCOUNT}:*"},"StringEquals":{"aws:SourceAccount":"${ACCOUNT}"}}}]}
+   EOF
+   )
+   aws logs put-resource-policy --region ${REGION} --policy-name TransactionSearchXRayAccess --policy-document "${POLICY}"
    aws xray update-trace-segment-destination --region ${REGION} --destination CloudWatchLogs
    ```
 

@@ -58,7 +58,7 @@ aws cloudformation wait stack-delete-complete --stack-name ${STACK}Orchestration
 
 ## Step 3 — Look for leftovers before retrying
 
-To start again from nothing instead, `python src/scripts/teardown_environment.py <env>` lists everything the accelerator left in the account, and `--delete` removes it (see "Removing a deployment" in the README).
+To start again from nothing instead, `python src/scripts/teardown_environment.py <env>` lists everything the accelerator left in the account, and `--delete` removes it ([Removing a deployment](../guides/deployment.md#removing-a-deployment)).
 
 A rolled-back create deletes what it made, except resources set to be kept. Anything kept that has a fixed name makes the retry fail with "already exists".
 
@@ -66,7 +66,7 @@ A rolled-back create deletes what it made, except resources set to be kept. Anyt
 |---|---|---|
 | `/aws/bedrock-agentcore/runtimes/<appName>_strands_agent-*` | Always: the stack only sets how long its logs are kept (`logRetentionDays`), and doesn't delete it | Leave it. The next Runtime gets a new ID, so there's no clash |
 | Foundation buckets and tables, Security's Cognito user pool | If a Foundation or Security create fails. These are always kept | Delete them only if the failed attempt created them and they hold nothing you need |
-| Log groups (`/aws/lambda/accelerator-*`, `/aws/states/accelerator-*`, `/<appName>/api-access`, `/<appName>/ws-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
+| Log groups (`/aws/lambda/<appName>-*`, `/aws/states/<appName>-*`, `/<appName>/api-access`, `/<appName>/ws-access`) | Only with `retainLogsOnDelete: true` | Delete them if empty (check below) |
 
 Find the deployment's log groups:
 
@@ -97,7 +97,7 @@ aws logs delete-log-group --region ${REGION} --log-group-name ${LOG_GROUP}
 | `enableWafThreatRules can't be false unless deploymentType is "dev"` (when running `cdk synth`, `diff` or `deploy`) | The WAF rule groups are turned off, and `deploymentType` is `"prod"` or missing, which counts as production | For a dev account, set `"deploymentType": "dev"`. Otherwise, remove `enableWafThreatRules` or set it to `true` |
 | `Environment dev is actively being used in your Application and cannot be deleted` or `Configuration Profile circuit-breakers is actively being used` (on `AppConfigEnv` / `CircuitBreakerProfile`, when deleting or replacing the Orchestration stack) | AppConfig deletion protection, on by default in every account: it refuses to delete an environment or profile read in the last 60 minutes (`aws appconfig get-account-settings`). The circuit breaker reads them on every request. The Orchestration stack sets `DeletionProtectionCheck: BYPASS` on both, so its own deletes go through; deletes made in the console or API stay protected | Delete through the stack, or the teardown script, rather than in the console. Otherwise wait an hour after the last request and delete again (the teardown script skips what's already gone) |
 | `ExpiredToken` / `The SSO session associated with this profile has expired` | AWS SSO session expired mid-deploy | `aws sso login --profile <profile>` and deploy again; CloudFormation carries on or rolls back by itself |
-| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands fallback Lambda ships just `handler.py` (#21). An agent Lambda that bundles the Strands SDK is close to the limit; if one goes over, move it to a container image |
+| `Function code combined with layers exceeds the maximum allowed size of 262144000 bytes` | A Lambda's package plus layers is over 250 MB unzipped, usually from bundling a `requirements.txt` the function doesn't need | Bundle only what the handler imports. The Strands adapter Lambda ships just `handler.py`. An agent Lambda that bundles the Strands SDK is close to the limit; if one goes over, move it to a container image |
 | `logRetentionDays must be one of …` (when running `cdk synth`, `diff` or `deploy`) | `logRetentionDays` in `env.<env>.json` isn't a period CloudWatch offers, or it's in quotes | Use a period from the list in the error, without quotes |
 | `No export named <stack>:ExportsOutput…AgentCoreSecurityGroup… found` (on Orchestration) | `agentcoreInVpc` changed from `false` to `true` and Orchestration was deployed with `--exclusively`. Foundation only exports the AgentCore security group once a stack uses it | Deploy Foundation with Orchestration ([keeping the agent out of the VPC](../guides/choosing-a-network.md#keeping-the-agent-out-of-the-vpc)) |
 | `private-dns-enabled cannot be set because there is already a conflicting DNS domain for <service>.<region>.amazonaws.com` (on a `…VpcEndpoint` in Foundation) | The VPC already resolves that service's name through a private hosted zone, usually one a Landing Zone shares from a central endpoints VPC over a transit gateway. The platform can't use shared endpoints yet | No fix in the configuration: deploy into a VPC without the shared zone, or with `serviceNetwork: "public"` if your policy allows ([Transit gateways](../configuration.md#infrastructure)) |
@@ -116,7 +116,7 @@ aws logs delete-log-group --region ${REGION} --log-group-name ${LOG_GROUP}
 
 When a change deletes a property from a resource (rather than changing its value), CloudFormation treats the property as "not managed" and leaves the live setting as it was. The deploy succeeds but nothing changes. Check the live resource after such a change, and clear the setting by hand if it's still there.
 
-Example: removing the `regional-waf` resource policy (#31) left the old policy on the REST API. Clearing it and redeploying the stage fixed it. A REST API's policy only takes effect after a stage deployment:
+For example, a change that stops setting the REST API's resource policy leaves the old policy on the API. Clear it by hand and deploy the stage again, since a REST API's policy only takes effect after a stage deployment.
 
 With `API_ID` set to the REST API's ID (the part of the API's address before `.execute-api`), check its policy, which should print `None`, then clear it and deploy the stage:
 
@@ -137,15 +137,16 @@ A 403 with that body comes from API Gateway or WAF, before any Lambda runs. A ba
      --start-time $(( ($(date +%s) - 600) * 1000 )) --query "events[].message"
    ```
 
-2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, `BotControl` when `enableBotControl` is on, and `KnownBadInputs` and `IpReputation` when `enableWafThreatRules` is on), with `WEB_ACL_ARN` set to the web ACL's ARN, from the WAF console:
+2. Find the WAF rule. Sampled requests cover the last three hours; run it for each rule's metric name (`CommonRuleSet`, `RateLimit`, `BotControl` when `enableBotControl` is on, and `KnownBadInputs` and `IpReputation` when `enableWafThreatRules` is on), after finding the web ACL's ARN:
 
    ```bash
+   WEB_ACL_ARN=$(aws wafv2 list-web-acls --region ${REGION} --scope REGIONAL --query "WebACLs[?Name=='${APP}-waf'].ARN" --output text)
    aws wafv2 get-sampled-requests --region ${REGION} --scope REGIONAL --web-acl-arn ${WEB_ACL_ARN} \
      --rule-metric-name CommonRuleSet --max-items 20 \
      --time-window StartTime=$(( $(date +%s) - 1800 )),EndTime=$(date +%s) \
      --query "SampledRequests[?Action=='BLOCK'].[Timestamp,RuleNameWithinRuleGroup,Request.URI]"
    ```
 
-   `RuleNameWithinRuleGroup` names the rule, for example `AWS#AWSManagedRulesBotControlRuleSet#CategoryHttpLibrary`, which blocks `curl` and SDK clients (#32 made Bot Control opt-in and counts that rule instead of blocking). `AWS#AWSManagedRulesCommonRuleSet#SizeRestrictions_BODY` shows as `COUNT`, never `BLOCK`: the 8 KB body limit is counted, and the API's own checks refuse an overlong field with a 400.
+   `RuleNameWithinRuleGroup` names the rule, for example `AWS#AWSManagedRulesBotControlRuleSet#CategoryHttpLibrary`, which would block `curl` and SDK clients, so the platform counts it instead of blocking. `AWS#AWSManagedRulesCommonRuleSet#SizeRestrictions_BODY` shows as `COUNT`, never `BLOCK`: the 8 KB body limit is counted, and the API's own checks refuse an overlong field with a 400.
 
 3. If the request is in the access log with status 403, it was API Gateway: check the API's resource policy (above) and that the route exists.

@@ -55,7 +55,7 @@ flowchart TB
         ORCH["Orchestration Layer\nruntime-router · circuit-breaker\ncost-enforcer · pre-validation"]
         RT["Runtime Layer\nsimple-rag · strands · managed-agent · pipeline"]
         QUAL["Quality Layer\nllm-judge · HITL SFN · semantic-cache"]
-        STORE["Storage Layer\nDynamoDB · S3 · S3 Vectors or OpenSearch Serverless"]
+        STORE["Storage Layer\nDynamoDB · S3 · S3 Vectors, OpenSearch Serverless\nor a Bedrock Knowledge Base"]
     end
 
     subgraph AWS ["AWS Managed Services"]
@@ -82,7 +82,7 @@ Five platform stacks and three optional example stacks, deployed in dependency o
 
 ```mermaid
 graph TD
-    FO["Foundation\nVPC endpoints (serviceNetwork vpc) · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nBedrock Knowledge Base (bedrock-kb) · ECR repo (Strands) · AgentCore Memory"]
+    FO["Foundation\nVPC endpoints (serviceNetwork vpc) · S3 + ingestion/feedback SQS queues\nDynamoDB tables · OpenSearch Serverless or S3 Vectors\nBedrock Knowledge Base (bedrock-kb) · AgentCore Memory"]
     SEC["Security\nCognito user pool · WAF ACL\nBedrock Guardrails · AgentCore Identity"]
     KN["Knowledge\nRetrieval (inbound RAG) · LLM-as-Judge\nQuality exception · Feedback loop"]
     ORC["Orchestration\nAPI Gateway (REST + WebSocket) · authorizer\nRuntime router · All runtimes · AgentCore Runtime\nStep Functions (HITL + Agent Exec)\nUse-case registry · Semantic cache · Ingestion\nAppConfig circuit breakers"]

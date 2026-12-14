@@ -98,14 +98,17 @@ A decision made after the window still counts: the review is marked `APPROVED` o
 
 A decision made in the first seconds after an escalation, before the workflow has saved its task token, gets `409` ("isn't ready for a decision yet") and the review stays `PENDING`; try again.
 
-Find reviews older than the window that are still pending (replace the date with 24 hours ago):
+Find reviews older than the window that are still pending. `HOURS` is your `hitlTimeoutHours`:
 
 ```bash
+HOURS=24
+CUTOFF=$(python3 -c "import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta(hours=${HOURS})).isoformat())")
 aws dynamodb scan \
   --table-name ${APP}-hitl-queue \
   --filter-expression "#s = :pending AND createdAt < :cutoff" \
   --expression-attribute-names '{"#s": "status"}' \
-  --expression-attribute-values '{":pending": {"S": "PENDING"}, ":cutoff": {"S": "2026-11-02T22:00:00"}}'
+  --expression-attribute-values "{\":pending\": {\"S\": \"PENDING\"}, \":cutoff\": {\"S\": \"${CUTOFF}\"}}" \
+  --projection-expression "reviewId, useCaseId, createdAt"
 ```
 
 For expired reviews where the user still needs an answer: decide the review so the correction is kept, and return the answer to the user by other means. There is no automated retry.
@@ -117,7 +120,7 @@ For expired reviews where the user still needs an answer: decide the review so t
 When a decision fails, the review goes back to `PENDING` so it can be decided again. If that fails too, the reviewer gets `500` saying no one can decide it now, `<appName>-hitl-review-api` logs `hitl_review_not_released`, and `HITLReleaseFailed` counts it. Nothing was sent to the review's workflow or added to the knowledge base, but the review shows as `APPROVED` or `REJECTED` and has left the queue. Put it back, with the review's ID from the log entry:
 
 ```bash
-REVIEW_ID=rev-001
+REVIEW_ID=the-review-id
 aws dynamodb update-item --table-name ${APP}-hitl-queue \
   --key "{\"reviewId\": {\"S\": \"${REVIEW_ID}\"}}" \
   --update-expression "SET #s = :pending REMOVE reviewedBy, reviewedAt, reviewerNotes, correctedAnswer, knowledgeQuestion" \
@@ -145,10 +148,10 @@ done
 
 | Error | What happened | What to do |
 |---|---|---|
-| Another error, from `NotifyUserApproved` or `NotifyUserRejected` | The review was decided, but the user couldn't be emailed | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The decision stands and shows in the user's conversation |
-| Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/${APP}-quality-exception`. The user's conversation shows the answer as in review |
+| Another error, from `NotifyUserApproved` or `NotifyUserRejected` | The review was decided, but the user couldn't be emailed | Find the error in `/aws/lambda/<appName>-hitl-notifier`. The decision stands and shows in the user's conversation |
+| Another error, from `WriteHitlRecord` | The review couldn't be saved, so nobody can review it | Find the error in `/aws/lambda/<appName>-quality-exception`. The user's conversation shows the answer as in review |
 | `CorrectionNotSaved` | The review was approved and its user told, but the `SaveCorrection` step couldn't write the answer the reviewer added to the knowledge base, after retries | Find the error in the execution's `SaveCorrection` step. The answer wasn't added. Once the cause is fixed, write the file the step would have written, from the execution's input to `SaveCorrection` (`reviewDecision.correction`), to `corrections/{reviewId}.json` in the feedback bucket ([the flow](feedback-loop-failures.md)) |
-| `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/${APP}-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
+| `ReviewFailed` | The review was saved, but the expert couldn't be notified, or its task token couldn't be saved | Find the error in `/aws/lambda/<appName>-hitl-notifier`. The review is still in the queue and can be decided, as after a timeout: the user isn't emailed. [Resend the notification](#resending-a-missed-notification) only once the cause is fixed |
 | `ReviewTimeout` | No reviewer decided within `hitlTimeoutHours` | See [What happens at the 24-hour timeout](#what-happens-at-the-24-hour-timeout) |
 
 ---
@@ -164,7 +167,7 @@ If the `<appName>-high-hitl-rate` CloudWatch alarm fires, the judge is escalatin
 | Knowledge base is stale or incomplete | Re-ingest updated documents; see [document-ingestion-failures.md](document-ingestion-failures.md) |
 | System prompt is ambiguous | Tighten the system prompt for the affected use case |
 
-To check which use cases are triggering most escalations, query the metrics table:
+To check which use cases are triggering most escalations, count their reviews:
 
 ```bash
 aws dynamodb scan \
@@ -192,7 +195,7 @@ aws sns list-subscriptions-by-topic --topic-arn ${EXPERT_TOPIC} \
 To send the notification for a review again, invoke the notifier as the workflow does, with the review's own record. The record holds the workflow's task token, so the review can still be decided as usual. This only works while the review is `PENDING` and its workflow is still waiting:
 
 ```bash
-REVIEW_ID=REVIEW_ID_HERE
+REVIEW_ID=the-review-id
 aws dynamodb get-item --table-name ${APP}-hitl-queue \
   --key "{\"reviewId\": {\"S\": \"${REVIEW_ID}\"}}" --output json > /tmp/review.json
 python3 -c 'import json; i=json.load(open("/tmp/review.json"))["Item"]; v=lambda k: str(list(i[k].values())[0]) if k in i else ""; print(json.dumps({"action": "notify_expert", **{k: v(k) for k in ("reviewId", "taskToken", "useCaseId", "query", "draftAnswer", "judgeScore", "judgeReasoning")}}))' > /tmp/notify.json
@@ -219,5 +222,5 @@ curl -X PUT "${API}/registry/my-use-case" \
 
 Set it back to `true` the same way when you've finished. For a use case defined in CDK, change its construct's `enableHitlEscalation` instead: the next deploy writes the construct's setting back over a change made through the API.
 
-**In an emergency, for every use case at once** (for example a review backlog that can't be cleared), set `enableHitlEscalation: false` in the AppConfig feature flags. The circuit breaker Lambda picks up the change within 15 seconds. It's a master switch: it turns human review off in every use case, including those that set it on, and no use case can turn it back on until you do. Re-enable it as soon as you can. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes all of them back to AppConfig, undoing this change ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), which here turns human review back on: check AppConfig after any deploy until you've re-enabled it.
+**In an emergency, for every use case at once** (for example a review backlog that can't be cleared), set `"enableHitlEscalation": false` in the `circuit-breakers` profile, following the steps in [emergency budget increase](cost-budget-exhaustion.md#immediate-relief--emergency-budget-increase) with this flag in place of the budgets. The circuit breaker Lambda picks up the change within 15 seconds. It's a master switch: it turns human review off in every use case, including those that set it on, and no use case can turn it back on until you do. Re-enable it as soon as you can. A deploy that changes any of the AppConfig settings in `env.<env>.json` writes all of them back to AppConfig, undoing this change ([changing settings without a deploy](../configuration.md#changing-settings-without-a-deploy-appconfig)), which here turns human review back on: check AppConfig after any deploy until you've re-enabled it.
 
