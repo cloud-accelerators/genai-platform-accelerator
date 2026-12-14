@@ -68,7 +68,7 @@ See [Access Amazon Bedrock foundation models](https://docs.aws.amazon.com/bedroc
 
 ## Cross-Region inference profiles
 
-Current Claude models can't be called by their bare model ID from most Regions, including eu-west-1. They must be called through an inference profile, which is what the `eu.` prefix on the default IDs is:
+Current Claude models can't be called by their bare model ID from most Regions. They must be called through an inference profile, which is what the `eu.` prefix on the default IDs is:
 
 | Profile prefix | Where requests are processed | Example |
 |---|---|---|
@@ -76,7 +76,7 @@ Current Claude models can't be called by their bare model ID from most Regions, 
 | `global.` | Any Region worldwide — no data residency | `global.anthropic.claude-sonnet-5-5` |
 | `us.`, `au.`, `jp.` | Within that geography | `us.anthropic.claude-sonnet-4-6` |
 
-Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography. On 18-11-2026, Claude Sonnet 5.5, Haiku 5.5 and Opus 5.5 all had `eu.` profiles in eu-west-2.
+Newer models sometimes launch with a `global.` profile only, and get a geography's profile later. Choosing a `global.` profile means accepting that prompts may be processed outside your geography.
 
 The CDK stacks already grant the IAM permissions profiles need: the profile ARN plus the foundation model in every destination Region. See `src/infra/lib/bedrock-iam.ts`. If you add a new Lambda that calls Bedrock, use `bedrockModelResources(this, config)` rather than a Region-scoped `foundation-model/*` ARN, or calls through a profile fail with `AccessDeniedException`; with `allowedModelIds` set, it grants only the allowed models.
 
