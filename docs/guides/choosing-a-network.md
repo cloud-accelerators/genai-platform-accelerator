@@ -66,7 +66,7 @@ Changing it on a live deployment updates the Runtime and the harness in place. F
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Foundation-${ENV} ${STACK}Orchestration-${ENV} --context env=${ENV}
 cd ../..
 ```
 
