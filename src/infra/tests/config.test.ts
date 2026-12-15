@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkModelGeography, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -177,6 +177,63 @@ describe('checkAllowedModels', () => {
   it.each([[[]], [['main', '']], ['main']])('refuses %p', (allowed) => {
     expect(() => checkAllowedModels({ ...models, allowedModelIds: allowed as unknown as string[] }))
       .toThrow(/non-empty list/);
+  });
+});
+
+describe('checkModelGeography', () => {
+  const eu = {
+    region: 'eu-west-1',
+    bedrockModelId: 'eu.anthropic.claude-sonnet-4-6',
+    judgeModelId: 'eu.anthropic.claude-haiku-4-5-20251001-v1:0',
+  };
+
+  it("accepts the example's eu. profiles in an EU Region", () => {
+    expect(() => checkModelGeography(eu)).not.toThrow();
+  });
+
+  it('accepts global. profiles, plain model IDs and ARNs anywhere', () => {
+    expect(() => checkModelGeography({ region: 'us-east-1', bedrockModelId: 'global.anthropic.claude-sonnet-4-6',
+      judgeModelId: 'amazon.nova-lite-v1:0',
+      allowedModelIds: ['global.anthropic.claude-sonnet-4-6', 'amazon.nova-lite-v1:0',
+        'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc', 'prompt-router:saver'] }))
+      .not.toThrow();
+  });
+
+  it.each([
+    ['us-east-1', 'us.anthropic.claude-sonnet-4-6'],
+    ['us-gov-west-1', 'us-gov.anthropic.claude-sonnet-4-6'],
+    ['ap-southeast-2', 'apac.anthropic.claude-sonnet-4-6'],
+    ['ap-southeast-2', 'au.anthropic.claude-sonnet-4-6'],
+    ['ap-northeast-1', 'jp.anthropic.claude-sonnet-4-6'],
+  ])("accepts in %s the Region's own geography, %s", (region, id) => {
+    expect(() => checkModelGeography({ region, bedrockModelId: id, judgeModelId: id })).not.toThrow();
+  });
+
+  it('refuses eu. profiles outside the EU, naming every field and the prefixes to use', () => {
+    expect(() => checkModelGeography({ ...eu, region: 'us-east-1' }))
+      .toThrow(/eu\.anthropic\.claude-sonnet-4-6 \(bedrockModelId\), eu\.anthropic\.claude-haiku-4-5-20251001-v1:0 \(judgeModelId\)\. Change each prefix to one of us\., global\./);
+  });
+
+  it('refuses a us. profile in a GovCloud Region', () => {
+    expect(() => checkModelGeography({ region: 'us-gov-west-1', bedrockModelId: 'us.anthropic.claude-sonnet-4-6',
+      judgeModelId: 'us-gov.anthropic.claude-sonnet-4-6' })).toThrow(/us\.anthropic\.claude-sonnet-4-6 \(bedrockModelId\)\./);
+  });
+
+  it('checks the fallbacks, the allowed list, prompt routers and the parsing model', () => {
+    const us = 'us.amazon.nova-lite-v1:0';
+    expect(() => checkModelGeography({ ...eu, fallbackModelId: us, judgeFallbackModelId: us, allowedModelIds: [us],
+      knowledgeBaseParsingModelId: us,
+      promptRouters: { saver: { defaultModelId: us, alternateModelId: 'eu.amazon.nova-pro-v1:0', fallbackModelId: us } } }))
+      .toThrow(new RegExp(['fallbackModelId', 'judgeFallbackModelId', 'knowledgeBaseParsingModelId', 'allowedModelIds',
+        'promptRouters\\.saver\\.defaultModelId', 'promptRouters\\.saver\\.fallbackModelId'].map((f) => `\\(${f}\\)`).join('.*')));
+  });
+
+  it("doesn't check a Region outside the geographies it knows", () => {
+    expect(() => checkModelGeography({ ...eu, region: 'ca-central-1' })).not.toThrow();
+  });
+
+  it('runs when the config is loaded', () => {
+    expect(() => loadConfig('example', 'us-east-1')).toThrow(/inference profiles for another geography/);
   });
 });
 

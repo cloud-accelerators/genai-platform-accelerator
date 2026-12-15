@@ -566,6 +566,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkPromptRouters(config);
   checkEmbeddingModel(config);
   checkKnowledgeBaseParsing(config);
+  checkModelGeography(config);
   rerankSettings(config);
   checkRemovedSettings(config);
   checkEvaluationMode(config);
@@ -943,6 +944,55 @@ export function checkKnowledgeBaseParsing(
   }
   if (config.allowedModelIds && !config.allowedModelIds.includes(model)) {
     throw new Error(`allowedModelIds must include knowledgeBaseParsingModelId (${model})`);
+  }
+}
+
+/**
+ * The geography prefixes an inference profile called from a Region can have, by the
+ * start of the Region's name. Regions not listed, such as ca-, sa- or me-, aren't
+ * checked, so a profile Bedrock adds there later isn't refused.
+ */
+const PROFILE_GEOGRAPHIES: [RegExp, string[]][] = [
+  [/^us-gov-/, ["us-gov"]],
+  [/^us-/, ["us"]],
+  [/^eu-/, ["eu"]],
+  [/^ap-/, ["apac", "jp", "au"]],
+];
+
+/**
+ * Throws if a model the deployment calls is a geographic inference profile, such as
+ * `eu.anthropic.claude-sonnet-4-6`, for a different geography from the Region's:
+ * Bedrock refuses every call to it, so each question would fail. `global.` profiles,
+ * plain model IDs and ARNs aren't checked.
+ */
+export function checkModelGeography(
+  config: Pick<AcceleratorConfig, "region" | "bedrockModelId" | "fallbackModelId" | "judgeModelId"
+    | "judgeFallbackModelId" | "allowedModelIds" | "promptRouters" | "knowledgeBaseParsingModelId">,
+): void {
+  const allowed = PROFILE_GEOGRAPHIES.find(([region]) => region.test(config.region))?.[1];
+  if (!allowed) {
+    return;
+  }
+  const models: [string, string | undefined][] = [
+    ["bedrockModelId", config.bedrockModelId],
+    ["fallbackModelId", config.fallbackModelId],
+    ["judgeModelId", config.judgeModelId],
+    ["judgeFallbackModelId", config.judgeFallbackModelId],
+    ["knowledgeBaseParsingModelId", config.knowledgeBaseParsingModelId],
+    ...(config.allowedModelIds ?? []).map((id): [string, string] => ["allowedModelIds", id]),
+    ...Object.entries(config.promptRouters ?? {}).flatMap(([name, router]) =>
+      (["defaultModelId", "alternateModelId", "fallbackModelId"] as const)
+        .map((field): [string, string | undefined] => [`promptRouters.${name}.${field}`, router[field]])),
+  ];
+  const wrong = models.filter(([, id]) => {
+    const geography = typeof id === "string" ? GEO_PREFIX.exec(id)?.[1] : undefined;
+    return geography !== undefined && geography !== "global" && !allowed.includes(geography);
+  });
+  if (wrong.length) {
+    const prefixes = [...allowed, "global"].map((p) => `${p}.`).join(", ");
+    throw new Error(`These models are inference profiles for another geography, which can't be called from ` +
+      `${config.region}: ${wrong.map(([field, id]) => `${id} (${field})`).join(", ")}. Change each prefix to one ` +
+      `of ${prefixes}, where Bedrock offers the model with it (docs/configuration.md#models-outside-the-eu)`);
   }
 }
 
