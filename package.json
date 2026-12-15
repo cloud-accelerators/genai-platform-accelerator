@@ -14,9 +14,9 @@
     "dev:hitl-review": "cd src/frontend/hitl-review && npm run dev",
     "dev:use-case-chat": "cd src/frontend/use-case-chat && npm run dev",
     "build:frontend": "cd src/frontend/hitl-review && npm run build && cd ../use-case-chat && npm run build",
-    "deploy:dev": "cd src/infra && cdk deploy --all --context env=dev --require-approval never",
-    "diff": "cd src/infra && cdk diff --all --context env=dev",
-    "synth": "cd src/infra && cdk synth --context env=dev"
+    "deploy:dev": "cd src/infra && npx cdk deploy --all --context env=dev --require-approval never",
+    "diff": "cd src/infra && npx cdk diff --all --context env=dev",
+    "synth": "cd src/infra && npx cdk synth --context env=dev"
   },
   "workspaces": [
     "src/infra",
