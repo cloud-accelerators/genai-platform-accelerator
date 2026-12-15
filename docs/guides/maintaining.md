@@ -165,7 +165,7 @@ This repository runs CI but doesn't deploy anything, and its workflows have no a
 
 Maintainers test changes in their own dev account, deploying from their own machine with AWS credentials for it. The [deployment guide](deployment.md) covers a first deploy into an account (bootstrapping, account settings, the steps afterwards), what `cdk deploy` does, and updating a deployment.
 
-To try a branch in real AWS before merging it: `--all` deploys the three example stacks as well, as a dev deployment should ([route A](../../README.md#route-a-everything-in-a-dev-account)). `cdk diff` shows what will change first:
+To try a branch in real AWS before merging it: `--all` deploys the three example stacks as well, as a dev deployment should ([route A](../getting-started.md#route-a-everything-in-a-dev-account)). `cdk diff` shows what will change first:
 
 ```bash
 export AWS_PAGER=""

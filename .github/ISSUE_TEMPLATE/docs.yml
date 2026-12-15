@@ -6,7 +6,7 @@ body:
     id: page
     attributes:
       label: Page
-      description: The page, and the section if you can, such as README.md, Getting started, step 6.
+      description: The page, and the section if you can, such as docs/getting-started.md, step 6.
     validations:
       required: true
   - type: textarea

@@ -18,7 +18,7 @@ Run on its own, with nothing after it, a skill that needs a subject, like `/expl
 
 ## What each skill needs
 
-Skills that work against a deployment need AWS credentials for its account in the terminal, and give their commands with the variables from `accelerator_config.py --shell` ([Getting started](../../README.md#-getting-started), step 3). The ones that call the API also need the `API` and `TOKEN` variables from step 6, for a user in an administrator group.
+Skills that work against a deployment need AWS credentials for its account in the terminal, and give their commands with the variables from `accelerator_config.py --shell` ([Getting started](../getting-started.md), step 3). The ones that call the API also need the `API` and `TOKEN` variables from step 6, for a user in an administrator group.
 
 | Skill | Give it | Needs | Costs | Example |
 |---|---|---|---|---|

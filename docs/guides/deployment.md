@@ -1,6 +1,6 @@
 # Deploying the Accelerator
 
-How to deploy the platform for the first time, what the deploy does for you, what's left to do afterwards, how to update a deployment, and how to clean up or remove one. The README's [Getting started](../../README.md#-getting-started) is the short version.
+How to deploy the platform for the first time, what the deploy does for you, what's left to do afterwards, how to update a deployment, and how to clean up or remove one. [Getting started](../getting-started.md) is the short version.
 
 > **Status: public alpha.** The platform isn't ready for production, including when you deploy it with a production configuration. See [Status and feedback](../../README.md#-status-and-feedback) before you deploy it.
 
@@ -52,7 +52,7 @@ This repository doesn't deploy anything to your accounts. You deploy a release y
 
 ### Your configuration
 
-Copy `src/infra/config/env.example.json` to `env.<env>.json`, named after the environment (`env.dev.json` for `dev`), and fill it in (README, Getting started step 2). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
+Copy `src/infra/config/env.example.json` to `env.<env>.json`, named after the environment (`env.dev.json` for `dev`), and fill it in ([Getting started, step 2](../getting-started.md#2-configure-your-environment)). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
 
 ### Set up the variables
 
@@ -148,7 +148,7 @@ Three more stacks are examples, for dev and test only:
 | 4 | Orchestration | ExampleFrontends, if you run the example frontends; UseCases, last |
 | 5 | Observability | |
 
-Route A in [Getting started](../../README.md#-getting-started) follows the right-hand column, deploying rows 3 and 4 together with `cdk deploy --all`. Route B follows the left-hand column, and the [example use cases](../examples/README.md#set-them-up) page adds the examples to it afterwards in the same order.
+Route A in [Getting started](../getting-started.md) follows the right-hand column, deploying rows 3 and 4 together with `cdk deploy --all`. Route B follows the left-hand column, and the [example use cases](../examples/README.md#set-them-up) page adds the examples to it afterwards in the same order.
 
 **Why ExampleTools comes first in dev:** Orchestration and UseCases read the Gateway's ID and the MCP server's address from `env.<env>.json`, not from the ExampleTools stack, the same way production reads its own. Those values only exist once ExampleTools is deployed. Deploying the rest without them doesn't fail: agents simply have no example tools, `it-service-desk` answers without the desk's opening hours, `expenses-assistant` isn't registered, and the system tests that need them are skipped. Add the values later and deploy Orchestration and UseCases again.
 
@@ -184,7 +184,7 @@ Work through these once the stacks are deployed:
 
 1. Confirm the two subscription emails ([below](#notification-emails)).
 2. Set up your users: the test user for the command line, and yourself and your reviewers for the browser apps ([below](#your-users)).
-3. Register a use case and upload its documents (README steps 6 and 7), or deploy the example use cases.
+3. Register a use case and upload its documents ([Getting started](../getting-started.md#6-register-your-first-use-case), steps 6 and 7), or deploy the example use cases.
 4. Upload a golden dataset for the nightly evaluation ([below](#the-golden-dataset)).
 5. Run the system tests, which check the whole deployment end to end ([below](#check-the-deployment)).
 
@@ -213,7 +213,7 @@ Without a filter policy the subscriber gets every user's outcomes, which is only
 
 Sign-up is admin-only and every user has MFA, so nobody can sign in until they're created. In dev you'll want two kinds of user:
 
-- **The test user, for the command line.** `system-test@example.com` has no inbox: its password and MFA secret are kept in `~/.accelerator`, so `src/scripts/get_test_token.py` can sign it in and print a token for `curl`. The system tests create it the first time they run, in the first administrator group, so it can register use cases too. To create it by hand, see [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). The README's Getting started (step 6) and the example use cases' [command-line steps](../examples/README.md#from-the-command-line) sign in as it.
+- **The test user, for the command line.** `system-test@example.com` has no inbox: its password and MFA secret are kept in `~/.accelerator`, so `src/scripts/get_test_token.py` can sign it in and print a token for `curl`. The system tests create it the first time they run, in the first administrator group, so it can register use cases too. To create it by hand, see [a test user for scripts](../runbooks/managing-users.md#a-test-user-for-scripts). [Getting started](../getting-started.md#6-register-your-first-use-case) (step 6) and the example use cases' [command-line steps](../examples/README.md#from-the-command-line) sign in as it.
 - **Yourself, and the other people who use the platform, for the browser apps.** A real user with an email address, who chooses a password and sets up MFA on first sign-in ([add a user](../runbooks/managing-users.md#add-a-user)). Any user can ask the use cases open to them. Until someone is in an administrator group, no one can register or change use cases in the admin console, and until someone is in a reviewer group, no one can decide reviews: add the people who run the platform to `admins` and the people who decide reviews to `reviewers`, or the groups you named in `adminGroups` and `reviewerGroups` ([roles](../runbooks/managing-users.md#roles-administrators-and-reviewers)). The example frontends guide's [step 2](example-frontends.md#2-create-your-user-once) has the same commands for yourself.
 
 With `oidc`, users and their groups or app roles live in your identity provider instead; with `iam` or `api-key`, list the callers in `principalGroups` ([roles and access](sign-in-and-access.md#roles-and-access)). [Managing users](../runbooks/managing-users.md) covers the rest: resetting passwords, lost authenticator apps, review outcome emails and removing users.

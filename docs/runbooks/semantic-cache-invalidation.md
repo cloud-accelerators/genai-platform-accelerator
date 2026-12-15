@@ -27,7 +27,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
+The API commands also need `API` and an administrator's `TOKEN`: sign in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets both. Replace `my-use-case` with the use case's ID.
 
 Count cached entries per use case namespace:
 

@@ -62,7 +62,7 @@ The model chooses tools from their names, descriptions and input schemas alone, 
 ## Connecting it
 
 1. **Deploy the server** and note its endpoint URL.
-2. **Create the key's secret**, if it needs one. With the shell variables from `accelerator_config.py --shell` (README step 3) and the key in `MCP_KEY`:
+2. **Create the key's secret**, if it needs one. With the shell variables from `accelerator_config.py --shell` ([Getting started](../getting-started.md#3-install-dependencies), step 3) and the key in `MCP_KEY`:
    ```bash
    aws secretsmanager create-secret --region ${REGION} --name ${APP}-stock-levels-key --secret-string "${MCP_KEY}"
    ```

@@ -79,7 +79,7 @@ jq '.indexes, .orphans' orphans.json
 
 `indexes.opensearch` should name one index for each use case with documents of its own (a use case that shares another's index uses that one), and `orphans` should be empty. After a switch to OpenSearch Serverless, `indexes.s3vectors` should hold only the Knowledge Base's own index (`<appName>-bedrock-kb`): the moves deleted the rest. An orphan is an index no registered use case uses; [Orphaned indexes](../runbooks/knowledge-indexes.md#orphaned-indexes) says what to do about one.
 
-**3. Use cases answer from their documents.** Sign in as the test user, as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`, and ask a use case something only its documents answer, with its ID in place of `my-use-case`:
+**3. Use cases answer from their documents.** Sign in as the test user, as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets `API` and `TOKEN`, and ask a use case something only its documents answer, with its ID in place of `my-use-case`:
 
 ```bash
 curl -s -X POST "${API}/query?useCaseId=my-use-case" -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" -d '{"query": "A question only its documents answer"}' | jq '{answer, sources}'

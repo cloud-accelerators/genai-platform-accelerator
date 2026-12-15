@@ -546,7 +546,7 @@ class Teardown:
         self.delete_leftover_security_groups()
 
         print("\nDone. Kept on purpose: the VPC, CDK bootstrap, Bedrock model access and the API Gateway "
-              "CloudWatch Logs role. Redeploy with the README's Getting Started steps.")
+              "CloudWatch Logs role. Redeploy with the steps in docs/getting-started.md.")
         for item in self.left_behind:
             print(f"\nLeft behind: {item}. See docs/runbooks/teardown-failures.md.")
 

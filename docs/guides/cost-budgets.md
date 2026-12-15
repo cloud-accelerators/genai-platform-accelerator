@@ -43,7 +43,7 @@ Changes require a redeploy of the Orchestration stack (`npx cdk deploy ${STACK}O
 
 ## Setting a per-use-case budget
 
-A per-use-case budget limits one use case's daily tokens across all its users. Set it when registering the use case, on its CDK construct, in the admin console, or later through the registry API, with no redeploy. With an administrator's token (sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`), and your use case's ID in place of `my-use-case`:
+A per-use-case budget limits one use case's daily tokens across all its users. Set it when registering the use case, on its CDK construct, in the admin console, or later through the registry API, with no redeploy. With an administrator's token (sign in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets `API` and `TOKEN`), and your use case's ID in place of `my-use-case`:
 
 ```bash
 curl -X PUT "${API}/registry/my-use-case" \

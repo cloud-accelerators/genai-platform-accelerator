@@ -33,7 +33,7 @@ ws.onmessage = (event) => {
 
 `src/scripts/websocket_check.py` shows the whole flow in Python.
 
-**Step 2 — Include `connectionId` in your REST query.** The commands here use the `API` and `TOKEN` that signing in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case) sets, with your use case's ID in place of `my-use-case`:
+**Step 2 — Include `connectionId` in your REST query.** The commands here use the `API` and `TOKEN` that signing in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case) sets, with your use case's ID in place of `my-use-case`:
 
 ```bash
 curl -X POST "${API}/query?useCaseId=my-use-case" \

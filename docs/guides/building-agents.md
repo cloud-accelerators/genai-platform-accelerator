@@ -9,7 +9,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-Registering a use case needs an administrator's token: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. In the commands, replace `my-use-case` with your use case's ID.
+Registering a use case needs an administrator's token: sign in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. In the commands, replace `my-use-case` with your use case's ID.
 
 ---
 

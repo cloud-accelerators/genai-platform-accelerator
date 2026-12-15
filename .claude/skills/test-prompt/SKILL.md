@@ -40,7 +40,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-Sign in as an administrator (README step 6 sets `API` and `TOKEN`; registering needs a user in an `adminGroups` group), and set the prompt:
+Sign in as an administrator (step 6 of `docs/getting-started.md` sets `API` and `TOKEN`; registering needs a user in an `adminGroups` group), and set the prompt:
 ```bash
 export PROMPT_ID=ABCDEF1234 PROMPT_VERSION=2
 ```

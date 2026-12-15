@@ -11,7 +11,7 @@ The optional ExampleTools stack gives a dev or test deployment tools to try agen
 
 ## Deploying them
 
-On route A in [Getting started](../../README.md#-getting-started), this is already done. On route B, or to add the tools to a deployment that doesn't have them, follow these steps.
+On route A in [Getting started](../getting-started.md), this is already done. On route B, or to add the tools to a deployment that doesn't have them, follow these steps.
 
 The stack needs Foundation, and the other stacks need its outputs in your config, so on a first deploy it goes in between. From the repository root, in the virtual environment (`dev` is the environment; use yours):
 

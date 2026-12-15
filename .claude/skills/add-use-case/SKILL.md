@@ -51,6 +51,6 @@ pipeline needs: pipeline — a non-empty list of steps, each `{stepId, useCaseId
 
 Provide:
 1. The JSON body for POST /registry
-2. The curl command, on one line with `-H "Content-Type: application/json"`, using `${API}` and `${TOKEN}` from the README's step 6
+2. The curl command, on one line with `-H "Content-Type: application/json"`, using `${API}` and `${TOKEN}` from step 6 of `docs/getting-started.md`
 3. The s3 cp command to upload documents (if simple-rag), and mention they can also be uploaded from the admin console (the use case's Documents screen)
 4. Any CDK changes needed (usually none — registry is runtime)
