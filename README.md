@@ -1,8 +1,11 @@
 # GenAI Platform Accelerator
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/cloud-accelerators/genai-platform-accelerator)](https://github.com/cloud-accelerators/genai-platform-accelerator/releases/latest)
 
 A structured starting point for safe, responsible enterprise GenAI on AWS — deploy it, learn from it, adapt what fits, replace what doesn't.
+
+An independent open-source project, not affiliated with, sponsored or endorsed by Amazon Web Services (AWS).
 
 > **Status: public alpha.** The core platform works and has been tested in a development account, but it isn't ready for production. There's still plenty to build and test, and settings and APIs may change. See the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's next and the [requirements](docs/requirements.md) for what's built. **Feedback and contributions are welcome.** A good place to start is an issue marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
@@ -63,6 +66,11 @@ Not every control is built yet. [Security](docs/security.md) lists what's in pla
 At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock model the Converse API supports (Titan, Llama, Mistral, Command or Claude) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. Reasoning models, which put their reasoning before the answer, don't work yet. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
 
 Bedrock retires models over time, and a retired model makes every call fail, so the platform checks every model it uses each day and emails the alert address when one is scheduled for retirement — see [Retirement alerts](docs/runbooks/bedrock-model-access.md#retirement-alerts). Check a model is Active before you switch to it ([Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
+
+### How it relates to other projects
+
+- **[Generative AI Application Builder on AWS](https://docs.aws.amazon.com/solutions/generative-ai-application-builder-on-aws/)** is an AWS Solution that deploys chat and agent applications from a web dashboard. AWS is retiring it on 28-02-2027. This project takes a different approach: a platform you deploy once, which puts the same sign-in, budgets, checks and audit records in front of every assistant, with each new assistant registered through an API.
+- **[Amazon Bedrock AgentCore samples](https://github.com/awslabs/agentcore-samples)** show how to build, deploy and run agents on AgentCore, across frameworks. This project uses AgentCore services (Runtime, Memory, Identity, Gateway and Harness) as some of its building blocks, and adds the shared layers around them.
 
 ---
 
@@ -152,7 +160,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The accelerator is an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+The accelerator is an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Reasoning models, which put their reasoning before the answer, don't work yet ([Models](#models)). Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
@@ -168,10 +176,10 @@ Feedback is very welcome, all on GitHub:
 
 **Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
 
-Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
+Contributions are welcome. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
 
 ---
 
 ## 📄 Licence
 
-Licensed under the [Apache License 2.0](LICENSE). You can use, change and redistribute it, including commercially, under the terms of the licence.
+Licensed under the [Apache License 2.0](LICENSE). You can use, change and redistribute it, including commercially, under the terms of the licence. [NOTICE](NOTICE) has the copyright and trademark notices.

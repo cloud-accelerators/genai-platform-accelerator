@@ -1,0 +1,12 @@
+GenAI Platform Accelerator
+Copyright 2026 Ian Porter
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is an independent open-source project, not affiliated with, sponsored
+or endorsed by Amazon Web Services (AWS). Amazon Web Services, AWS and the
+names of AWS services are trademarks of Amazon.com, Inc. or its affiliates.
+
+The repository includes no third-party source code. The packages it uses
+are installed from their own sources when you build or deploy it, under
+their own licences.
