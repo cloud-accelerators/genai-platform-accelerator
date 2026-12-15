@@ -2,8 +2,6 @@
 
 How to deploy the platform for the first time, what the deploy does for you, what's left to do afterwards, how to update a deployment, and how to clean up or remove one. [Getting started](../getting-started.md) is the short version.
 
-> **Status: public alpha.** The platform isn't ready for production, including when you deploy it with a production configuration. See [Status and feedback](../../README.md#-status-and-feedback) before you deploy it.
-
 If a stack fails or rolls back, see [CDK Deploy Failures](../runbooks/cdk-deploy-failures.md) before retrying. If you use Claude Code, the `/deploy` skill walks through a deploy with pre-flight checks.
 
 Commands run from the repository root unless they start with `cd`. They take your deployment's names from its config through the `ENV`, `REGION`, `APP` and `STACK` variables, set as in [Set up the variables](#set-up-the-variables); in the text, `<appName>` stands for your `appName`.

@@ -152,7 +152,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The accelerator is a public alpha: an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+The accelerator is an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 

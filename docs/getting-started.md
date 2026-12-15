@@ -2,8 +2,6 @@
 
 These steps take you from a clone of the repository to a first answer from the platform. Start with the [README](../README.md) for what the platform is and whether it fits. The [deployment guide](guides/deployment.md) is the full version: what to set up first, what `cdk deploy` does for you, what to do after the first deploy, and how to update, clean up and remove a deployment.
 
-> **Status: public alpha.** The platform isn't ready for production. See [Status and feedback](../README.md#-status-and-feedback) before you deploy it.
-
 ## Prerequisites
 
 - An AWS account. For a first try, nothing else: `serviceNetwork: "public"` needs no VPC ([service network](configuration.md#service-network)). For production, an existing Landing Zone (a VPC with private subnets and egress, IAM Identity Center, CloudTrail) and a separate account for each environment ([one account per environment](configuration.md#one-account-per-environment))
