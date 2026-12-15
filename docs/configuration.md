@@ -426,7 +426,7 @@ The default models are `eu.*` cross-Region inference profiles, which route only 
 | `global.` | Commercial Regions worldwide |
 | `us.` | US Regions |
 
-Not every model has a profile for every geography: check the [supported Regions and models for inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html) before you deploy. `embeddingModelId` is called in your Region without a profile, so it keeps its value. Synth doesn't check the prefix against the Region, so a mismatch shows up as failed questions.
+Not every model has a profile for every geography: check the [supported Regions and models for inference profiles](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html) before you deploy. `embeddingModelId` is called in your Region without a profile, so it keeps its value. Synth stops with an error if a model's prefix is for another geography from the deployment's Region, such as `eu.` in `us-east-1`, and names each model to change. It checks Regions in the US, the EU, Asia Pacific and GovCloud; elsewhere, a wrong prefix shows up as failed questions.
 
 ---
 
