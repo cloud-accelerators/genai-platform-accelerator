@@ -46,6 +46,7 @@ This repository doesn't deploy anything to your accounts. You deploy a release y
 
 - **Keep your configuration private,** never in a public fork: `env.<env>.json` names your accounts, VPCs and email addresses.
 - **Keep secrets in AWS Secrets Manager,** never in configuration or code. The platform reads the ones it needs from there, such as MCP server keys ([MCP server secrets](../runbooks/agentcore-container-deployment.md#mcp-server-secrets)).
+- **It isn't ready for production yet.** Read [Status and feedback](../../README.md#-status-and-feedback) before you deploy it with a production configuration.
 - **Deploy production only from a release tag,** so it always matches a tagged release. Guidance on upgrading from one release to the next is planned.
 
 ### Your configuration
