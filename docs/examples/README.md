@@ -24,7 +24,7 @@ The UseCases stack registers each one whose needs the deployment meets, and leav
 
 ## Set them up
 
-**If you took route A in [Getting started](../../README.md#-getting-started)**, everything here is done, and the system tests uploaded `hr-assistant`'s sample golden dataset: skip to [try them](#try-them), or upload `hr-quick-answers`' too with step 4.
+**If you took route A in [Getting started](../getting-started.md)**, everything here is done, and the system tests uploaded `hr-assistant`'s sample golden dataset: skip to [try them](#try-them), or upload `hr-quick-answers`' too with step 4.
 
 **If you took route B**, the five platform stacks are deployed. Add the examples in this order, from the repository root in the virtual environment (`dev` is the environment; use yours):
 

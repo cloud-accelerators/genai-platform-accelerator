@@ -178,13 +178,13 @@ POST /query?useCaseId=policy-assistant
 - Read the order of work from the Roadmap project (`gh project item-list 3 --owner cloud-accelerators`) and check an issue's state with `gh` rather than assuming it
 
 ### README.md
-- Keep `README.md` in sync with any changes that affect the product name, description, top-level folders, or Getting Started steps
+- Keep `README.md` in sync with any changes that affect the product name, description, top-level folders, or the short Getting started list
 - Product display name is **GenAI Platform Accelerator** — use this exact string in the README title and any user-facing copy
 - If you add or remove a Lambda, script or top-level document, update `docs/project-structure.md`; the README's short tree changes only for a new top-level folder
 - If you add an API endpoint, update its table in `docs/api-reference.md`
 - If you add or change an alarm, or the metric or dimensions it watches, update `docs/guides/alarms-and-metrics.md`, and its likely causes and fix in `docs/runbooks/alarm-triage.md` (CDK tests fail if an alarm is missing from either)
-- If you change a Getting Started step (install, deploy order, config field), update the relevant README section
-- If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json` (an optional field with no default as a commented-out `_<field>` key, which the stacks ignore). Only fields every deployer must fill in also go in the README's Getting Started step 2 table. The `/add-config-field` skill lists every place a field reaches, including its check in `config.ts`, `env.ci.json` and the Lambdas
+- If you change a Getting started step (install, deploy order, config field), update `docs/getting-started.md`, and the README's short list if it changes what that says
+- If you add or change a field in `AcceleratorConfig` (`src/infra/lib/config.ts`), update its section's table in `docs/configuration.md` — field name, type, default, scope where the table has one, and a description — and add it to `env.example.json` (an optional field with no default as a commented-out `_<field>` key, which the stacks ignore). Only fields every deployer must fill in also go in the step 2 table in `docs/getting-started.md`. The `/add-config-field` skill lists every place a field reaches, including its check in `config.ts`, `env.ci.json` and the Lambdas
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `serviceNetwork`, `vectorStoreBackend`), update its guide's comparison tables: `docs/guides/sign-in-and-access.md`, `docs/guides/choosing-a-network.md` or `docs/guides/choosing-a-vector-store.md`. `docs/configuration.md` keeps each field's row and a short summary; choosing between options and setting them up belongs in the guides
 - If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in `docs/project-structure.md` and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
@@ -280,7 +280,7 @@ aws s3 cp ./docs/ s3://${APP}-knowledge-${ACCOUNT}-${REGION}/documents/my-use-ca
 
 ## Common tasks
 
-Commands that name stacks or resources use the variables `eval "$(python src/scripts/accelerator_config.py dev --shell)"` sets (README step 3): `ENV`, `REGION`, `ACCOUNT`, `APP` and `STACK`.
+Commands that name stacks or resources use the variables `eval "$(python src/scripts/accelerator_config.py dev --shell)"` sets (step 3 of `docs/getting-started.md`): `ENV`, `REGION`, `ACCOUNT`, `APP` and `STACK`.
 
 **Run tests:**
 ```bash
@@ -298,7 +298,7 @@ cd src/infra && npx cdk deploy ${STACK}Orchestration-${ENV} --context env=${ENV}
 cd src/infra && npx cdk diff --context env=${ENV}
 ```
 
-**Ask a question through the API:** sign in as the test user first, as in the README's step 6, which sets `API` and `TOKEN`. Always go through the API: invoking the router Lambda directly with a made-up `requestContext` skips sign-in, group checks and WAF.
+**Ask a question through the API:** sign in as the test user first, as in step 6 of `docs/getting-started.md`, which sets `API` and `TOKEN`. Always go through the API: invoking the router Lambda directly with a made-up `requestContext` skips sign-in, group checks and WAF.
 ```bash
 curl -X POST "${API}/query?useCaseId=policy-assistant" \
   -H "Authorization: Bearer ${TOKEN}" \

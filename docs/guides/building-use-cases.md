@@ -1,6 +1,6 @@
 # Building use cases
 
-This guide picks up once the platform is deployed ([Getting started](../../README.md#-getting-started)). A use case is one assistant: its runtime, instructions, documents and settings, registered in the platform's registry. This page covers what every use case has in common: the ways to register one, choosing its model, naming it, choosing who can ask it, and updating or removing it. For the settings it refers to, see the [configuration reference](../configuration.md); every field a use case can have is in [Use case fields](../use-case-fields.md).
+This guide picks up once the platform is deployed ([Getting started](../getting-started.md)). A use case is one assistant: its runtime, instructions, documents and settings, registered in the platform's registry. This page covers what every use case has in common: the ways to register one, choosing its model, naming it, choosing who can ask it, and updating or removing it. For the settings it refers to, see the [configuration reference](../configuration.md); every field a use case can have is in [Use case fields](../use-case-fields.md).
 
 The examples in these guides, like the admin console below, show how to use the platform; they aren't part of it.
 

@@ -50,7 +50,7 @@ So in `grounded` mode the judge asks: *is the last answer supported by the docum
 
 ## REST API registration
 
-Register it with an administrator's token: sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. Each step names a use case that's already registered, in the order they run:
+Register it with an administrator's token: sign in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets `API` and `TOKEN`. Each step names a use case that's already registered, in the order they run:
 
 ```bash
 curl -X POST "${API}/registry" \

@@ -25,7 +25,7 @@ It's on by default for every use case, agents included.
 | One use case | Set `enableLlmJudge` when registering it, or change it with `PUT /registry/{useCaseId}`; it takes effect on the next request. For a use case defined in CDK, set `enableLlmJudge` on its construct (`SimpleRagUseCase`, `StrandsUseCase` or `MultiAgentPipeline`) instead: a deploy writes the construct's setting back over a change made through the API |
 | The whole deployment | `enableLlmJudge` in `env.<env>.json`, applied on the next deploy, or in AppConfig to change it straight away ([configuration](../configuration.md#quality-and-hitl)). It's a master switch: off turns the judge off for every use case, even one that has it on, such as during a judge outage. On leaves each use case's own setting in charge |
 
-For example, to turn it off for one use case, with an administrator's token (sign in as in [step 6 of Getting started](../../README.md#6-register-your-first-use-case), which sets `API` and `TOKEN`) and your use case's ID in place of `my-use-case`:
+For example, to turn it off for one use case, with an administrator's token (sign in as in [step 6 of Getting started](../getting-started.md#6-register-your-first-use-case), which sets `API` and `TOKEN`) and your use case's ID in place of `my-use-case`:
 
 ```bash
 curl -X PUT "${API}/registry/my-use-case" \

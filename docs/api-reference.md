@@ -2,7 +2,7 @@
 
 The GenAI Platform Accelerator is a REST API: applications ask use cases questions, and administrators and reviewers manage use cases and human review, all through the endpoints below. This page lists every endpoint, what each request can contain and what it returns.
 
-**Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.<region>.amazonaws.com/v1/`. The guides' commands keep it in `API`, which signing in as in [step 6 of Getting started](../README.md#6-register-your-first-use-case) sets, with your token in `TOKEN`. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/real-time-results.md)).
+**Where it is.** The API's address is the Orchestration stack's `ApiEndpoint` output, such as `https://abc123.execute-api.<region>.amazonaws.com/v1/`. The guides' commands keep it in `API`, which signing in as in [step 6 of Getting started](getting-started.md#6-register-your-first-use-case) sets, with your token in `TOKEN`. Async answers can also be pushed over a WebSocket API, whose address is the `WsApiUrl` output ([WebSocket push](guides/real-time-results.md)).
 
 **Signing in.** Every request must be signed in the way the deployment's `authMode` sets ([Auth mode](configuration.md#auth-mode)):
 

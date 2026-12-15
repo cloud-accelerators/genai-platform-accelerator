@@ -173,10 +173,10 @@ These must happen in the **same commit** as the code change, never after:
 | A bug found on a deployment fixed | A test that would have caught it |
 | A requirement added, removed or reprioritised | The requirement's entry in `docs/requirements.md`, with its acceptance criteria, then `python src/scripts/requirements.py --write` for the summary |
 | A requirement delivered, or partly delivered | Its acceptance criteria ticked and its status updated in `docs/requirements.md`, and `Closes #n` for its issue in the PR description |
-| Config field added or changed | Its table in `docs/configuration.md` and `env.example.json`, where an optional field with no default goes in as a commented-out `_<field>` key (plus README Getting Started step 2 if every deployer must set it) |
+| Config field added or changed | Its table in `docs/configuration.md` and `env.example.json`, where an optional field with no default goes in as a commented-out `_<field>` key (plus step 2 of [Getting started](docs/getting-started.md#2-configure-your-environment) if every deployer must set it) |
 | New ADR | Its row in the [ADR index](docs/architecture/adr/README.md), and the ADR range in `docs/project-structure.md` and in `CLAUDE.md` |
 | New API endpoint | `docs/api-reference.md` endpoint tables |
-| New CDK stack or stack renamed | README Getting Started deploy steps |
+| New CDK stack or stack renamed | The deploy steps in [Getting started](docs/getting-started.md), and the README's short list |
 | New Lambda, script or top-level document | `docs/project-structure.md` (the README's short tree only for a new top-level folder) |
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | Workflow or convention changed | `CONTRIBUTING.md`, or the [maintainer guide](docs/guides/maintaining.md) for releases, CI, deploys and the Roadmap |
@@ -339,7 +339,7 @@ The verification gate needs no AWS account. A change to what's deployed, or to h
 | A Lambda, a stack, an IAM grant, a setting or anything else that changes what's deployed or how it behaves | Yes |
 | Docs, unit tests, developer scripts, and refactoring that leaves what's deployed the same | No: the verification gate is enough |
 
-- **Use a separate test account, and pay for it yourself.** Never test in an account with real users or data. Deploy your branch as [route A](README.md#route-a-everything-in-a-dev-account) does, and [remove the deployment](docs/guides/deployment.md#removing-a-deployment) when you're done, so it stops costing money.
+- **Use a separate test account, and pay for it yourself.** Never test in an account with real users or data. Deploy your branch as [route A](docs/getting-started.md#route-a-everything-in-a-dev-account) does, and [remove the deployment](docs/guides/deployment.md#removing-a-deployment) when you're done, so it stops costing money.
 - **Run the system tests your change needs** ([what a change needs](docs/guides/testing.md#what-a-change-needs)), adding or updating one where it changes what a deployment does.
 - **Include the results** in the PR's `## Validation`: the commit you tested, the settings that matter (such as `networkMode`, `serviceNetwork` and `authMode`), and which tests passed, failed or were skipped. Leave out account IDs, secrets and personal data.
 

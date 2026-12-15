@@ -106,7 +106,7 @@ After the deploy:
 
 ## Find the use cases on a model
 
-Use cases choose their own `modelId` and `fallbackModelId` in the registry, which isn't in the repository. With an administrator's `API` and `TOKEN` (README step 6), and `MODEL` set to the model's ID, or to `prompt-router:<name>` for a router:
+Use cases choose their own `modelId` and `fallbackModelId` in the registry, which isn't in the repository. With an administrator's `API` and `TOKEN` (step 6 of `docs/getting-started.md`), and `MODEL` set to the model's ID, or to `prompt-router:<name>` for a router:
 
 ```bash
 curl -s "${API}/registry" -H "Authorization: Bearer ${TOKEN}" | jq --arg m "${MODEL}" '.useCases[] | select(.modelId == $m or .fallbackModelId == $m) | {useCaseId, runtime, modelId, fallbackModelId}'

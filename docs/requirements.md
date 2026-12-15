@@ -2389,7 +2389,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 | Checking a deployment end to end | [Testing guide — system tests](guides/testing.md#system-tests) |
 | CI/CD | [Maintainer guide — CI/CD pipeline](guides/maintaining.md#cicd-pipeline) |
 | Code conventions for Lambdas, CDK, comments and tests | [CLAUDE.md](../CLAUDE.md) |
-| Deploying, removing a deployment | [README — Getting started](../README.md#-getting-started), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
+| Deploying, removing a deployment | [Getting started](getting-started.md), the [deployment guide](guides/deployment.md), the `/deploy` skill, [CDK deploy failures](runbooks/cdk-deploy-failures.md) |
 | Open work, its order, and how issues and this document stay in step | [CONTRIBUTING — Requirements and issues](../CONTRIBUTING.md#requirements-and-issues), the [Roadmap project](https://github.com/orgs/cloud-accelerators/projects/3) |
 | Releases, production deploys, and running the Roadmap | [Maintainer guide](guides/maintaining.md) |
 | Running the tests, and what a change needs | [Testing guide](guides/testing.md) |

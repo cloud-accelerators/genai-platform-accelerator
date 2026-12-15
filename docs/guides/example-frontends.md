@@ -22,7 +22,7 @@ eval "$(python src/scripts/accelerator_config.py dev --shell)"
 
 ### 1. Let the apps sign in
 
-If you deployed with `cdk deploy --all` in a dev account, as route A in [Getting started](../../README.md#-getting-started) does, this is already done: skip to step 2.
+If you deployed with `cdk deploy --all` in a dev account, as route A in [Getting started](../getting-started.md) does, this is already done: skip to step 2.
 
 Deploy the ExampleFrontends stack. It creates the apps' app client on the platform's user pool, with their local addresses as the places Cognito may send a signed-in user back to. Never deploy it in production.
 
@@ -64,7 +64,7 @@ For the admin console, it also copies the deployment's administrator and reviewe
 
 ### 4. Start an app
 
-The apps' packages came with the rest of the repository's, from `npm ci` at the root (Getting started, step 3). Don't run `npm ci` inside an app's folder: the repository is one npm workspace, so that removes the CDK app's packages, and `cdk` stops working until you run `npm ci` at the root again.
+The apps' packages came with the rest of the repository's, from `npm ci` at the root ([Getting started](../getting-started.md#3-install-dependencies), step 3). Don't run `npm ci` inside an app's folder: the repository is one npm workspace, so that removes the CDK app's packages, and `cdk` stops working until you run `npm ci` at the root again.
 
 Start the chat app, then open `http://localhost:5174/` and sign in:
 
@@ -144,7 +144,7 @@ So your own UIs need no platform setting or redeploy: create an app client for e
 | `cdk` fails with `Cannot find module 'aws-cdk-lib'` | `npm ci` was run inside an app's folder, which reinstalled only that app's packages. Run `npm ci` at the repository root. |
 | `npm run dev` says the port is in use | Another copy is running. The ports are fixed so they match the app client's addresses; stop the other one. |
 | The admin console asks you to get access | You're in neither an administrator nor a reviewer group, or you were added after signing in. Add yourself (step 2) and sign in again. |
-| The chat's use case list is empty | No use cases are registered yet, or none is open to you: the chat lists only use cases whose `allowedGroups` include one of your groups, or `["*"]`. Register one ([Getting started](../../README.md#-getting-started), step 6), or add yourself to one of its groups and sign in again. |
+| The chat's use case list is empty | No use cases are registered yet, or none is open to you: the chat lists only use cases whose `allowedGroups` include one of your groups, or `["*"]`. Register one ([Getting started](../getting-started.md), step 6), or add yourself to one of its groups and sign in again. |
 | The page shows `REPLACE_…` addresses, or sign-in goes nowhere | `public/config.js` is missing. Run step 3. |
 | The sign-in page can't be reached ("This site can't be reached", `DNS_PROBE_FINISHED_NXDOMAIN`) just after the Security stack created the sign-in domain, or created it again | DNS resolvers, including your router's, remember a name that didn't exist for up to 15 minutes. The domain works once they forget: flush your Mac's cache (`sudo dscacheutil -flushcache` and `sudo killall -HUP mDNSResponder`) and the browser's (in Chrome, `chrome://net-internals/#dns`), and wait, or use a public resolver such as `1.1.1.1` meanwhile. |
 | The sign-in page says `redirect_mismatch` | The app's address isn't in `EXAMPLE_FRONTEND_URLS` in the ExampleFrontends stack, or differs from it (port, trailing `/`). Match them exactly and deploy ExampleFrontends. |

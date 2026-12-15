@@ -24,6 +24,7 @@ genai-platform-accelerator/
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites
+│   ├── getting-started.md           ← From a clone to a first answer: prerequisites, then the steps on either route
 │   ├── glossary.md                  ← The terms the docs use, in plain English
 │   ├── project-structure.md         ← This page
 │   ├── requirements.md              ← Requirements: a summary of each one's status, then each with its acceptance criteria

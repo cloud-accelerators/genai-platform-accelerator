@@ -4,8 +4,6 @@ What the GenAI Platform Accelerator secures itself, how it authenticates and aut
 
 The platform exists so that these controls apply to every use case, whoever builds it ([Why a platform](../README.md#why-a-platform)). They address the main risks in the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), and [the gaps](#explicitly-not-provided) say what isn't covered yet.
 
-> **Status: public alpha.** The platform isn't ready for production. Check the gaps on this page as well as the controls, and see [Status and feedback](../README.md#-status-and-feedback).
-
 ---
 
 ## Built into the platform

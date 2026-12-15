@@ -1,6 +1,6 @@
 ---
 name: add-config-field
-description: Add, change, rename or remove a deployment config field (AcceleratorConfig in env.<env>.json), keeping config.ts, its checks and tests, the stacks and Lambdas, env.example.json, env.ci.json, docs/configuration.md and the README in step. Use when a setting is added to or changed in src/infra/lib/config.ts.
+description: Add, change, rename or remove a deployment config field (AcceleratorConfig in env.<env>.json), keeping config.ts, its checks and tests, the stacks and Lambdas, env.example.json, env.ci.json, docs/configuration.md and Getting started in step. Use when a setting is added to or changed in src/infra/lib/config.ts.
 ---
 
 Add or change a field of `AcceleratorConfig`, the deployment's infrastructure config in `src/infra/config/env.<env>.json`, and keep every place that describes it in step. Use cases' own settings live in the registry, not here: a field that only a use case sets is registry work, not a config field (see "A use case can override it" below for one that's both).
@@ -31,11 +31,11 @@ Work through the list in order and say which items don't apply, rather than skip
 8. **`src/infra/config/env.example.json`**, in its section (the `"_== Section ==": "docs/configuration.md#…"` markers):
    - with a default: the field at its default, with a `"_<field>_comment"` line before it when the value alone doesn't explain it
    - optional with no default: a commented-out `"_<field>"` key whose value says what it's for and gives an example, such as `"_routerReservedConcurrency": "(optional — … such as 100 …)"`. The stacks ignore keys starting with `_`
-   - required: the field with a placeholder value, which also goes in the README (step 10)
+   - required: the field with a placeholder value, which also goes in Getting started (step 11)
    - booleans without quotes
 9. **`src/infra/config/env.ci.json`**, the config CI synthesises and cdk-nag checks with production rules and every optional feature that can be on at once. Add the field set to a value that turns on whatever it adds, with placeholder IDs only (zeros), so the checks see the resources it creates. Leave it out if it only changes a value a Lambda reads
 10. **`docs/configuration.md`.** A row in its section's table, which is sorted by the first column: the field in backticks, its type, the default in backticks (or `—` with why, such as `— (none reserved)`), the scope and the description, in the table's own columns (some have Required instead of Default, Infrastructure has no Scope). The description gives the range, what changes and the trade-off, and says which stacks to deploy if that isn't obvious from the section. A new option of `authMode`, `networkMode`, `serviceNetwork` or `vectorStoreBackend` also goes in the comparison tables of its guide (`docs/guides/sign-in-and-access.md`, `choosing-a-network.md` or `choosing-a-vector-store.md`) and in the section's summary line. Keep `configuration.md` to the fields and short notes: how to choose between options, set one up or switch belongs in a guide
-11. **`README.md`**, only for a field every deployer must fill in, or one route A asks dev to change: a row in the table under "2. Configure your environment", sorted by field
+11. **`docs/getting-started.md`**, only for a field every deployer must fill in, or one route A asks dev to change: a row in the table under "2. Configure your environment", sorted by field. The README's short Getting started list names only the two email addresses, `deploymentType` and the model prefix, so it changes only if one of those does
 12. **`CLAUDE.md`**, only if the field joins the "Key values" table under "Environment config" because it's one most changes touch
 
 ## Changing, renaming or removing a field

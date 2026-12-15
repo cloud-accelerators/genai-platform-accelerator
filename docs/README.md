@@ -2,8 +2,6 @@
 
 Everything about the GenAI Platform Accelerator beyond the [README](../README.md), grouped in the order you're likely to need it: understanding it, deploying and testing it, using it, operating it, building on it, seeing what's built, and contributing. Each folder has its own introduction: [architecture](architecture/README.md), [guides](guides/README.md), [runbooks](runbooks/README.md) and [examples](examples/README.md).
 
-> **Status: public alpha.** The platform isn't ready for production, and settings and APIs may change. See [Status and feedback](../README.md#-status-and-feedback) for more.
-
 **Understanding it, and whether it fits**
 - [Architecture](architecture/README.md): overview, [request flows](architecture/request-flows.md), [data flows](architecture/data-flows.md) and [AgentCore features](architecture/agentcore.md)
 - [Design Envelope](design-envelope.md): what it's built for, scale and latency targets, availability, prerequisites, and what it doesn't own
@@ -12,7 +10,7 @@ Everything about the GenAI Platform Accelerator beyond the [README](../README.md
 - [Glossary](glossary.md): the terms the docs use, such as RAG, semantic cache and LLM-as-Judge
 
 **Deploying and testing it**
-- [Getting started](../README.md#-getting-started), in the README: the steps in order, on either route
+- [Getting started](getting-started.md): the steps in order, from a clone to a first answer, on either route
 - [Deployment guide](guides/deployment.md): what to set up first, what `cdk deploy` does for you, the first deploy and what to do after it, your users, updating, cleaning up and removing a deployment
 - [Configuration reference](configuration.md): every `env.<env>.json` field, with network, auth and vector store options compared
 - [Testing guide](guides/testing.md): unit, system and load tests, and what a change needs
