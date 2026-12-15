@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.11.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.10.0...v0.11.0) (2026-12-15)
+
+
+### Features
+
+* **knowledge:** add a script to re-ingest after a store or model change ([#691](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/691)) ([792d779](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/792d779218e7921043eebafc888f5d84155cdd28))
+* **knowledge:** add keyword search on OpenSearch Serverless ([#693](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/693)) ([06ec660](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/06ec6603f2096d6da444ebd7fd41578ab71d71e2))
+* **knowledge:** let a use case choose its rerank model ([#686](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/686)) ([e3187b2](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/e3187b2b05b7a0edab6e8a7efffb32cc7aade34d))
+* **knowledge:** rerank search results on every backend ([#685](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/685)) ([360edca](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/360edca0321ca5394954a41f0d8f759748615b00)), closes [#659](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/659)
+* parse Knowledge Base documents with a foundation model ([#673](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/673)) ([e5dc92c](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/e5dc92cafea71280fd7dd4d87a35b8585bfcf304))
+
+
+### Bug Fixes
+
+* **ci:** run the PR title check on every push to a PR ([#709](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/709)) ([07705c5](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/07705c53f673336adebcde47b32167807e400784))
+* **config:** stop synth when a model's prefix is for another geography ([#713](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/713)) ([560e2f4](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/560e2f44b3b5ee812c1c2e08fb56334e56a31483))
+* **knowledge:** make the OpenSearch Serverless backend work on a deployment ([#692](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/692)) ([a509efd](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/a509efd29e66c8d7a3037569e6ac79b926151b31))
+* log which guardrail policy blocked a managed agent's request ([#677](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/677)) ([646a8c8](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/646a8c841761a4848bbe6b200c079d1c4a43f1e5))
+* name Knowledge Base sources by their key, as other backends do ([#669](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/669)) ([ecf01e4](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/ecf01e497debaa50bccee264369c203ac82df0ba))
+* renew the system tests' sign-in before its hour runs out ([#680](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/680)) ([07df1fa](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/07df1fa590ecb99743d0ca2c73872ae7decb8deb))
+* run the root package.json CDK scripts with the pinned CLI ([#712](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/712)) ([b6a4805](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/b6a4805a1fa2a2ae3c2edb17264ee1b867360154))
+* **scripts:** retry a stack delete that fails on Lambda permission 409s ([#699](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/699)) ([b445f72](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/b445f729d5fd2a291c2d3a9229ef619a9e52dfe9))
+
 ## [0.10.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.9.0...v0.10.0) (2026-12-08)
 
 
