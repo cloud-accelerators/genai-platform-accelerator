@@ -24,7 +24,7 @@ A raw Bedrock Lambda call works in a demo, but leaves each team to secure it, ch
 |---|---|---|
 | **Answer quality** | LLM output delivered as-is | LLM-as-Judge scores each answer from documents (1–5) against its sources; answers scored below the use case's confidence threshold go to human review before delivery |
 | **Audit trail** | None | Per-request DynamoDB audit record; X-Ray trace per invocation; CloudWatch EMF metric per use case |
-| **Cost control** | Uncapped — one misconfigured prompt can exhaust a budget | Per-user, per-use-case and overall daily token budgets, checked *before* any model is called. They limit spending but aren't a hard cap: use is counted after each answer, so questions already running can go over |
+| **Cost control** | Uncapped — one misconfigured prompt can exhaust a budget | Per-user, per-use-case and overall daily token budgets, checked *before* any model is called. They limit spending but aren't a hard cap ([cost budgets](../guides/cost-budgets.md#what-a-refusal-covers)) |
 | **Developer experience** | Write everything from scratch | All operations work via standard AWS CLI and CDK commands; optional Claude Code skills available for common tasks (`/add-use-case`, `/deploy`, `/debug-request`, `/troubleshoot-ingestion`) |
 | **Human escalation** | Out of scope | WAIT_FOR_TASK_TOKEN Step Functions pattern; reviewers have 24 hours by default (`hitlTimeoutHours`) to approve or correct; they can add an approved answer to the use case's knowledge |
 | **Long-running agents** | API Gateway 29 s timeout kills the request | Step Functions async execution returns 202 without waiting for the agent; client receives result via WebSocket push or polling |

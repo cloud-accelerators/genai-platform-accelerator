@@ -82,10 +82,10 @@ These are the same results `GET /query/{requestId}` returns ([API reference](../
 
 ## Streaming tokens (simple-rag)
 
-`simple-rag` supports token-by-token streaming, **but only when the answer can't be sent for human review**. When the judge and human review are both on, as they are by default, nothing is sent until the judge has scored the whole answer ([streaming](../configuration.md#streaming)). To stream, all three of these are needed:
+`simple-rag` supports token-by-token streaming, **but only when the answer can't be sent for human review**. Once text has been streamed, it can't be taken back, so when the judge and human review are both on, as they are by default, nothing is sent until the judge has scored the whole answer: if it passes, the whole answer is sent over the WebSocket, and if not, only the review message ([streaming](../configuration.md#streaming)). To stream, all three of these are needed:
 
 - **`enableStreaming: true` on the use case.** It's off by default, and there's no deployment setting
-- **Human review or the judge off** for the use case. Low-scoring answers then go to users, not reviewers
+- **Human review or the judge off** for the use case. Low-scoring answers then go to users, not reviewers, and with the judge off answers aren't scored at all. The guardrail still checks them
 - **A `connectionId`** in the POST body:
 ```bash
 curl -X POST "${API}/query?useCaseId=my-use-case" \

@@ -10,7 +10,7 @@ The platform exists so that these controls apply to every use case, whoever buil
 
 | Control | Implementation |
 |---|---|
-| Audit | Per-request audit record in DynamoDB (`<appName>-metrics`), kept 90 days; optional PII scrubbing via Comprehend, which never stores text it couldn't check. Not tamper-proof: platform Lambdas can update and delete records |
+| Audit | Per-request audit record in DynamoDB (`<appName>-metrics`), kept 90 days; optional PII scrubbing via Comprehend, which never stores text it couldn't check. Not tamper-proof ([audit records](#audit-records)) |
 | Authentication | Cognito JWT, OIDC (any JWKS IdP), IAM SigV4, or API keys — selectable per deployment |
 | Content policy | Bedrock Guardrails: topic deny, PII block/anonymise, competitor blocking and prompt-attack filtering. Personal details are masked in what the user typed, not in documents, tool results or stored copies ([what the guardrail masks](configuration.md#what-the-guardrail-masks)). Every runtime uses the guardrail's working draft, so a change applies at once, with no version to go back to ([guardrails](configuration.md#guardrails)). The guardrail doesn't check answers against their sources ([ADR-026](architecture/adr/ADR-026-no-guardrail-grounding-check.md)). The LLM judge does, when it's on in its default `grounded` mode; with the judge off, nothing does. The prompt-attack filter checks users' messages, not retrieved documents |
 | Conversations | Each conversation is a session owned by the caller who started it. Only they can list, read, continue or erase it; anyone else gets `404`, as if it didn't exist, so a session ID says nothing about other people's |

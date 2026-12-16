@@ -504,11 +504,7 @@ Where the platform's Lambdas run, and so how they reach AWS services: outside an
 
 Whether Bedrock tokens are pushed to the client via WebSocket as they are generated — applies to the `simple-rag` runtime only.
 
-Streaming needs a WebSocket connection, so it only happens when the deployment has a WebSocket API (`networkMode: "regional-waf"` with an `authMode` other than `api-key`) and the request includes the caller's `connectionId`. Otherwise `enableStreaming` has no effect and the full answer comes back in the `POST /query` response as normal.
-
-**An answer that could be sent for human review is never streamed.** Once text has been streamed, it can't be taken back. So when the judge (`enableLlmJudge`) and human review (`enableHitlEscalation`) are both on for the use case, nothing is sent until the judge has scored the whole answer. If it passes, the whole answer is sent over the WebSocket. If not, only the review message is sent. Both are on by default. **To stream a use case's answers, set its own `enableStreaming` to `true`, and turn off its human review or its judge.** Low-scoring answers then go to users, not reviewers, and if the judge is off, answers aren't scored at all. The guardrail still checks them.
-
-**Streaming has no deployment setting.** Each use case chooses, and it's off unless the use case sets `enableStreaming` to `true`: in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/cdk-constructs.md#simpleragusecase)).
+Streaming has no deployment setting: it's off unless a use case sets its own `enableStreaming` to `true`, in its registry entry ([API reference](api-reference.md)), in the admin console, or with the `SimpleRagUseCase` construct ([props](guides/cdk-constructs.md#simpleragusecase)). It has no effect without a WebSocket API and the caller's `connectionId`, or while the use case's judge and human review are both on, as they are by default. [Streaming tokens](guides/real-time-results.md#streaming-tokens-simple-rag) says how to turn it on and what changes when you do.
 
 ---
 

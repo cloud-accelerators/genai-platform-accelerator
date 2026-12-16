@@ -82,4 +82,4 @@ These calls don't count against the token budgets. Use cases without a golden da
 
 ## Cost controls built in
 
-Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenBudget` per use case) are checked before any model is called. A question is refused with a `429` if a budget is used up, or a `503` if one can't be checked. They limit spending but aren't a hard cap: use is counted after each answer, so questions already running can go over. See the [configuration reference](configuration.md#cost-controls) for all budget fields.
+Token budgets (`globalDailyTokenBudget`, `perUserDailyTokenBudget`, `dailyTokenBudget` per use case) are checked before any model is called. A question is refused with a `429` if a budget is used up, or a `503` if one can't be checked. They limit spending but aren't a hard cap ([what a refusal covers](guides/cost-budgets.md#what-a-refusal-covers)). See the [configuration reference](configuration.md#cost-controls) for all budget fields.
