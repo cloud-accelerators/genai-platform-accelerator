@@ -361,13 +361,26 @@ class Teardown:
         return ", ".join(f"{n} {kind}" for kind, n in kinds.items())
 
     def failed_resources(self, name: str) -> list[Any]:
-        """The resources whose latest event in a stack is DELETE_FAILED."""
-        events = self.cfn.describe_stack_events(StackName=name)["StackEvents"]
+        """The resources whose latest event in the stack's latest deletion is DELETE_FAILED.
+
+        Reads the events newest first, page by page, back to the stack's latest
+        DELETE_IN_PROGRESS. One page isn't enough: CloudFormation goes on deleting
+        other resources after one fails, and can write hundreds of events before
+        it marks the stack DELETE_FAILED.
+        """
         latest: dict[str, Any] = {}
-        for event in events:   # newest first, so the first event per resource is its state
-            latest.setdefault(event["LogicalResourceId"], event)
-        return [e for e in latest.values()
-                if e["ResourceStatus"] == "DELETE_FAILED" and e["LogicalResourceId"] != name]
+        request = {"StackName": name}
+        while True:
+            page = self.cfn.describe_stack_events(**request)
+            for event in page["StackEvents"]:   # newest first, so the first event per resource is its state
+                if event["LogicalResourceId"] == name:
+                    if event["ResourceStatus"] == "DELETE_IN_PROGRESS":   # where this deletion started
+                        return [e for e in latest.values() if e["ResourceStatus"] == "DELETE_FAILED"]
+                    continue
+                latest.setdefault(event["LogicalResourceId"], event)
+            if "NextToken" not in page:
+                return [e for e in latest.values() if e["ResourceStatus"] == "DELETE_FAILED"]
+            request["NextToken"] = page["NextToken"]
 
     def wait_for_delete(self, name: str) -> list[dict]:
         """Wait for a stack deletion; return the resources that failed to delete, or [] if it's gone."""
@@ -379,7 +392,11 @@ class Teardown:
             status = self.cfn.describe_stacks(StackName=name)["Stacks"][0]["StackStatus"]
             if status != "DELETE_FAILED":
                 return [{"LogicalResourceId": name, "ResourceStatusReason": f"still {status} after 90 minutes"}]
-            return self.failed_resources(name)
+            # A stack that failed to delete is never taken as deleted, even if no failed resource is found
+            return self.failed_resources(name) or [{
+                "LogicalResourceId": name,
+                "ResourceStatusReason": self.cfn.describe_stacks(StackName=name)["Stacks"][0].get(
+                    "StackStatusReason", "DELETE_FAILED")}]
 
     @staticmethod
     def only_security_group_failed(short: str, failed: list[dict]) -> bool:

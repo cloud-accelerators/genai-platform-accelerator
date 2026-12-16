@@ -214,6 +214,32 @@ class TestLambdaPermissionConflicts:
             teardown.delete_stack("Orchestration")
         assert teardown.cfn.delete_stack.call_count == 1
 
+    def test_finds_a_failure_more_than_a_page_of_events_back(self, teardown):
+        # CloudFormation goes on deleting other resources after a permission fails
+        waiter_fails_then_succeeds(teardown, failures=1)
+        done = [{"LogicalResourceId": f"Fn{i}", "ResourceStatus": "DELETE_COMPLETE"} for i in range(100)]
+        pages = [{"StackEvents": [{"LogicalResourceId": "GenAiAcceleratorOrchestration-dev",
+                                   "ResourceStatus": "DELETE_FAILED"}, *done], "NextToken": "2"},
+                 {"StackEvents": [permission_conflict(), {"LogicalResourceId": "GenAiAcceleratorOrchestration-dev",
+                                                          "ResourceStatus": "DELETE_IN_PROGRESS"}]}]
+        teardown.cfn.describe_stack_events.side_effect = lambda **kw: pages[1 if kw.get("NextToken") else 0]
+        teardown.delete_stack("Orchestration")
+        assert teardown.cfn.delete_stack.call_count == 2
+
+    def test_ignores_failures_from_an_earlier_deletion(self, teardown):
+        stack = "GenAiAcceleratorOrchestration-dev"
+        self.setup_events(teardown, {"LogicalResourceId": stack, "ResourceStatus": "DELETE_FAILED"},
+                          failed_event("ApiPermissionB", "this attempt"),
+                          {"LogicalResourceId": stack, "ResourceStatus": "DELETE_IN_PROGRESS"},
+                          failed_event("ApiPermissionA", "an earlier attempt"))
+        assert [e["LogicalResourceId"] for e in teardown.failed_resources(stack)] == ["ApiPermissionB"]
+
+    def test_never_takes_a_failed_deletion_for_a_deleted_stack(self, teardown):
+        waiter_fails_then_succeeds(teardown, failures=1)
+        self.setup_events(teardown)   # no failed resource found
+        with pytest.raises(SystemExit, match="didn't delete"):
+            teardown.delete_stack("Orchestration")
+
     def test_does_not_retry_another_permission_failure(self, teardown):
         waiter_fails_then_succeeds(teardown, failures=1)
         other = {**permission_conflict(), "ResourceStatusReason": "AccessDenied"}
