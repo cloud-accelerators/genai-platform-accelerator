@@ -150,7 +150,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-Until version 1.0, the [changelog](CHANGELOG.md) marks every breaking change between releases. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). There's no support agreement.
+Until version 1.0, settings and API fields can change between releases; the [changelog](CHANGELOG.md) marks every breaking change. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
