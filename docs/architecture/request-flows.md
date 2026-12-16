@@ -72,7 +72,7 @@ sequenceDiagram
 
 **Judge fail:** if `judgeScore < judgeConfidenceThreshold`, the router starts the HITL Workflow SFN (see section 4 below), writes the audit record with `escalated: true` and the model's draft as `answer`, and returns an escalation message instead of the draft. The conversation keeps that message, marked as waiting for review, not the draft; the reviewer's decision replaces it later (section 4). The async post-processor does the same for the agent runtimes.
 
-**Streaming:** with `enableStreaming` on for the use case, and its judge or human review off, simple-rag sends the answer over the client's WebSocket connection as Bedrock writes it, then returns the full response as usual. An answer that could be sent for human review is never streamed, since the user mustn't see a draft a reviewer might replace ([streaming tokens](../guides/real-time-results.md#streaming-tokens-simple-rag)).
+**Streaming:** a use case that turns streaming on can have simple-rag send its answer over the client's WebSocket connection as Bedrock writes it, unless the answer could go to human review ([streaming tokens](../guides/real-time-results.md#streaming-tokens-simple-rag)).
 
 **Guardrail block:** if Bedrock stops the reply because the guardrail intervened, simple-rag returns `guardrailIntervened: true` and the router skips the judge, HITL, cache write and conversation history. It still records token usage and writes the audit record, and returns the guardrail's blocked message with `judgeScore: null`.
 
