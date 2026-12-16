@@ -7,7 +7,7 @@ These are rough, illustrative estimates to help you plan, not a quote. Your bill
 **Service network.** The biggest fixed cost depends on [`serviceNetwork`](configuration.md#service-network):
 
 - **`public`** (the default): the Lambdas run outside any VPC. No VPC endpoints, and no NAT needed. The cheapest choice for dev.
-- **`vpc`**: VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$44/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $36/month plus data.
+- **`vpc`**: VPC interface endpoints are created for the features in use, about $15/month each. With `regional-waf` and pre-validation on that's three (~$45/month): add ~$15 for `execute-api` in the private network modes, or take off ~$15 with pre-validation and PII scrubbing both off. The private subnets also need a NAT or other egress from your Landing Zone, which isn't counted here: a NAT gateway is about $35/month plus data.
 
 ## Cost per question
 
@@ -39,13 +39,13 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 | Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
 | AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01-12-2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on unless `deploymentType` is `"dev"`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01-02-2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
-| Bedrock Guardrails + Comprehend pre-validation | $1–8 | |
+| Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
 | KMS (caller assertion key) | ~$1 | One key. Signing for each agent run, and checking in each tool that acts for the user, cost $0.15 per 10,000, as the key is an asymmetric (ECC) one, and these requests aren't in the KMS free tier |
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
-| VPC interface endpoints | $0 or ~$44 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
-| **Total** | **~$17–99/month with `public`, ~$61–143 with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
+| VPC interface endpoints | $0 or ~$45 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
+| **Total** | **~$15–100/month with `public`, about $45 more with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
 
 ## Small production (S3 Vectors, ~5,000 questions/day, `vpc`)
 
@@ -53,17 +53,17 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 
 | Service | Est. monthly cost | Notes |
 |---|---|---|
-| Amazon Bedrock (Claude Haiku — judge) | $180–450 | |
-| Amazon Bedrock (Claude Sonnet) | $800–1,800 | Highly dependent on how much is retrieved and how long answers are |
+| Amazon Bedrock (Claude Haiku — judge) | $200–500 | |
+| Amazon Bedrock (Claude Sonnet) | $800–2,000 | Highly dependent on how much is retrieved and how long answers are |
 | Amazon Bedrock (Titan Embeddings) | $2–5 | |
-| Bedrock Guardrails + Comprehend pre-validation | $180–270 | |
-| CloudWatch | $40–120 | Mostly custom metrics, at $0.30 a month for each metric and set of dimensions that receives data: the platform publishes about 100 metrics, many of them for each use case, so this grows with the number of use cases. Also 18 alarms at $0.10 each, and log ingestion |
+| Bedrock Guardrails + Comprehend pre-validation | $200–300 | |
+| CloudWatch | $40–100 | Mostly custom metrics, at $0.30 a month for each metric and set of dimensions that receives data: the platform publishes about 100 metrics, many of them for each use case, so this grows with the number of use cases. Also 18 alarms at $0.10 each, and log ingestion |
 | DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
 | DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
 | KMS (caller assertion key) | ~$1–2 | The key, and a signature for each agent run |
 | S3 Vectors | $2–10 | |
-| VPC interface endpoints | ~$44 | Fixed. None with `public` |
-| **Total** | **~$1,300–2,800/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
+| VPC interface endpoints | ~$45 | Fixed. None with `public` |
+| **Total** | **~$1,000–3,000/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
 
 Add a **~$350/month minimum** if you switch to OpenSearch Serverless (2 OCUs at ~$0.24/OCU-hour) — the collection is only created when `vectorStoreBackend` is `opensearch`. Its VPC endpoint adds about $15/month, and the Route 53 private hosted zone OpenSearch Serverless creates for it about $0.50/month. Right for sub-50ms retrieval at high throughput — significant fixed cost for dev or low-volume use cases.
 
@@ -79,7 +79,7 @@ Each night, every simple-rag use case with a golden dataset is asked its questio
 
 | Golden dataset | Per night | Per month |
 |---|---|---|
-| The 6-question sample | ~$0.25–0.40 | ~$8–13 |
+| The 6-question sample | ~$0.25–0.40 | ~$10–15 |
 | The 50-question maximum | ~$2–3.50 | ~$60–100 |
 
 These calls don't count against the token budgets. Use cases without a golden dataset cost nothing. To spend less, keep datasets to the questions that matter, run it less often (`evaluationSchedule`, such as weekly), or turn it off (`evaluationMode: "disabled"`).

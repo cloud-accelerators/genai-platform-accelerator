@@ -94,7 +94,7 @@ The [documentation map](docs/README.md) lists every document, and each folder in
 
 ## 💰 Running costs
 
-A rough guide, not a quote: about $17–99/month for a low-traffic dev deployment with `serviceNetwork: "public"` (~$61–143 with `vpc`, plus a NAT or other egress), and ~$1,300–2,800/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $8–100/month for each use case with a golden dataset, depending on how many questions it has. Daily token budgets limit spend: they're checked before any model is called, but questions already running can go over. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
+A rough guide, not a quote: about $15–100/month for a low-traffic dev deployment with `serviceNetwork: "public"` (about $45 more with `vpc`, plus a NAT or other egress), and ~$1,000–3,000/month for small production at ~5,000 questions a day. Most of it is the AI models, at about $0.015–0.03 for each question they answer. OpenSearch Serverless adds at least ~$350/month, and the nightly evaluation roughly $10–100/month for each use case with a golden dataset, depending on how many questions it has. Daily token budgets limit spend: they're checked before any model is called, but questions already running can go over. The breakdown and assumptions are in [Running costs](docs/running-costs.md).
 
 ---
 
