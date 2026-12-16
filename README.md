@@ -13,7 +13,7 @@ An independent open-source project, not affiliated with, sponsored or endorsed b
 
 ## 🎯 What it is
 
-The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and can use all of those layers without building them. The API and the rest of these docs call an assistant a **use case**.
+The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant or an IT service desk assistant for staff, is then registered on the platform rather than built from scratch, and can use all of those layers without building them. The API and the rest of these docs call an assistant a **use case**.
 
 ![GenAI Platform Accelerator layers. Client applications call the platform, whose layers run top to bottom: entry and sign-in; runtime router; runtimes (Simple RAG, Strands agent, managed agent, Pipeline); knowledge and models; and checks (Guardrails, LLM-as-Judge, human review). Cost controls, evaluation, observability and an audit record apply across every assistant.](docs/architecture/accelerator-layers.drawio.svg)
 
@@ -116,6 +116,8 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 For anything other than a dev account, deploy the five platform stacks on their own and register a use case of your own ([route B](docs/getting-started.md#two-ways-through)). To remove a deployment, see [Removing a deployment](docs/getting-started.md#removing-a-deployment).
 
+**Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
+
 ---
 
 ## 📁 Project structure
@@ -148,7 +150,7 @@ Using Claude Code is optional: nothing in the platform depends on it. If you do 
 
 ## 🚦 Status and feedback
 
-The [changelog](CHANGELOG.md) marks every breaking change between releases. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). There's no support agreement.
+Until version 1.0, the [changelog](CHANGELOG.md) marks every breaking change between releases. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
@@ -163,8 +165,6 @@ Feedback is very welcome, all on GitHub:
 Contributions are welcome: fork the repository and open a pull request. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md), and [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. If your change affects what's deployed or how it behaves in AWS, test it in your own AWS account and include the results ([testing in AWS](CONTRIBUTING.md#testing-in-aws)).
 
 To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
-
-**Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
 
 ---
 
