@@ -22,7 +22,7 @@ import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, modelArn, PromptRouters } from "../prompt-routers";
 import { acknowledge } from "../nag";
 import {
-  QueueDestination, allowVectorIndexing, bucketEncryption, dataKey as createDataKey, keyUseStatement, memoryKey,
+  QueueDestination, allowServiceUse, allowVectorIndexing, bucketEncryption, dataKey as createDataKey, keyUseStatement, memoryKey,
   queueEncryption, tableEncryption,
 } from "../data-key";
 import { openSearchCollectionName } from "../opensearch-access";
@@ -107,6 +107,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // ── Encryption key (kmsEncryptionKey) ───────────────────────────────────
     // undefined keeps the keys AWS manages; otherwise every store below uses it
     const dataKey = createDataKey(this, props.config);
+    if (dataKey) allowServiceUse(this, dataKey, props.config);
 
     // ── S3 Buckets ──────────────────────────────────────────────────────────
     // Plain strings, so the queues' key policies can name the buckets without depending on them

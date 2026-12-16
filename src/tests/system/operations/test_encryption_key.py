@@ -1,7 +1,8 @@
-"""The buckets, tables and queues are encrypted with the key kmsEncryptionKey chose (docs/guides/encryption-keys.md).
+"""The stores, log groups, topics and state machines use the key kmsEncryptionKey chose.
 
-Skipped with the default, aws-managed. With create, also checks the key the
-Foundation stack created: rotation on, the platform's tag and its alias.
+See docs/guides/encryption-keys.md. Skipped with the default, aws-managed. With
+create, also checks the key the Foundation stack created: rotation on, the
+platform's tag and its alias.
 """
 
 import pytest
@@ -85,3 +86,41 @@ def test_agentcore_memory_uses_the_key_from_its_own_account(deployment, key_arn)
     # Memory only accepts a key in its own account, and otherwise keeps the AWS-managed key
     expected = key_arn if key_arn.split(":")[4] == account else None
     assert memory.get("encryptionKeyArn") == expected
+
+
+def test_every_log_group_uses_the_key(deployment, key_arn):
+    # The stacks' own log groups, and the ones API Gateway and AgentCore create, named by their retention settings
+    names = _resources(deployment, "AWS::Logs::LogGroup") + _resources(deployment, "Custom::LogRetention")
+    assert names
+    logs = deployment.session.client("logs")
+    wrong = {}
+    for name in names:
+        groups = [g for g in logs.describe_log_groups(logGroupNamePrefix=name)["logGroups"] if g["logGroupName"] == name]
+        # A log group a service creates may not exist yet, until it first writes
+        if groups and groups[0].get("kmsKeyId") != key_arn:
+            wrong[name] = groups[0].get("kmsKeyId")
+    assert not wrong, f"should be encrypted with {key_arn}: {wrong}"
+
+
+def test_every_topic_uses_the_key(deployment, key_arn):
+    sns = deployment.session.client("sns")
+    topics = _resources(deployment, "AWS::SNS::Topic")
+    assert topics
+    wrong = {}
+    for arn in topics:
+        key = sns.get_topic_attributes(TopicArn=arn)["Attributes"].get("KmsMasterKeyId")
+        if key != key_arn:
+            wrong[arn] = key
+    assert not wrong, f"should be encrypted with {key_arn}: {wrong}"
+
+
+def test_every_state_machine_uses_the_key(deployment, key_arn):
+    sfn = deployment.session.client("stepfunctions")
+    machines = _resources(deployment, "AWS::StepFunctions::StateMachine")
+    assert machines
+    wrong = {}
+    for arn in machines:
+        encryption = sfn.describe_state_machine(stateMachineArn=arn).get("encryptionConfiguration", {})
+        if encryption.get("kmsKeyId") != key_arn:
+            wrong[arn] = encryption
+    assert not wrong, f"should be encrypted with {key_arn}: {wrong}"

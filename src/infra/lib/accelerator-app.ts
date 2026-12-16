@@ -1,6 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import { AcceleratorConfig, logRetentionDays, stackTags, wafThreatRulesEnabled } from "./config";
-import { LogGroupSettings } from "./log-groups";
+import { LogGroupEncryption, LogGroupSettings } from "./log-groups";
 import { acknowledgeCdkHelpers } from "./nag";
 import { resourceNames } from "./names";
 import { AcceleratorExampleFrontendsStack } from "./stacks/example-frontends";
@@ -57,6 +57,8 @@ export function addAcceleratorStacks(
     config,
     tags,
   });
+  // Every log group in every stack uses the deployment's key, when it has one
+  if (foundation.outputs.dataKey) cdk.Aspects.of(app).add(new LogGroupEncryption(foundation.outputs.dataKey));
 
   // ── Example tools (dev and test) ─────────────────────────────────────────────
   // An example AgentCore Gateway and mock MCP server. Nothing references them:

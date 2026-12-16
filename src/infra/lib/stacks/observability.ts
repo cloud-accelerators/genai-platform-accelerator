@@ -67,6 +67,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       topicName: names.name("alerts"),
       displayName: "GenAI Platform Accelerator Platform Alerts",
       enforceSSL: true,
+      // The key's policy lets this deployment's alarms and rules use it (allowServiceUse)
+      masterKey: fo.dataKey,
     });
     alertTopic.addSubscription(new sns_subscriptions.EmailSubscription(config.alarmEmailAddress));
     // These statements give the topic a policy of its own, which replaces SNS's
