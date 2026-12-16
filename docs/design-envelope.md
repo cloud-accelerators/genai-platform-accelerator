@@ -154,7 +154,7 @@ DynamoDB point-in-time recovery is enabled on the semantic cache, metrics (audit
 
 ## Security posture
 
-The platform builds in sign-in (Cognito, OIDC, IAM or API keys), AWS WAF, input checks, Bedrock Guardrails, an audit record of every request and least-privilege IAM roles. It relies on your Landing Zone for CloudTrail, AWS Config, SCPs, Security Hub, GuardDuty and the network baseline. The main gaps for regulated workloads: no customer-managed KMS keys, audit records that aren't tamper-proof and are kept for 90 days, and no pattern for credentials to systems outside AWS.
+The platform builds in sign-in (Cognito, OIDC, IAM or API keys), AWS WAF, input checks, Bedrock Guardrails, an audit record of every request and least-privilege IAM roles. It relies on your Landing Zone for CloudTrail, AWS Config, SCPs, Security Hub, GuardDuty and the network baseline. It can encrypt every store with a customer managed key, one it creates or your own. The main gaps for regulated workloads: audit records that aren't tamper-proof and are kept for 90 days, and no pattern for credentials to systems outside AWS.
 
 The full detail, including what regulated data needs, is in [Security](security.md).
 

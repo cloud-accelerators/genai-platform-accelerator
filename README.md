@@ -100,7 +100,7 @@ A rough guide, not a quote: about $15–100/month for a low-traffic dev deployme
 
 ## 🔒 Security
 
-Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, what isn't provided yet (such as customer-managed KMS keys) and regulated data. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Every AWS service call is authenticated by the Lambdas' IAM roles, so the platform stores no AWS credentials. [Security](docs/security.md) covers the built-in controls, what your Landing Zone is expected to provide, where sensitive values are kept, audit records, customer managed encryption keys, what isn't provided yet and regulated data. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ---
 

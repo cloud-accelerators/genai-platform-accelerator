@@ -1,4 +1,4 @@
-import { Match, Template } from 'aws-cdk-lib/assertions';
+import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
 import { addAcceleratorStacks } from '../lib/accelerator-app';
 import { createTestApp, TEST_ENV } from './fixtures/stack-builder';
 import { mockConfig } from './fixtures/mock-config';
@@ -315,6 +315,68 @@ describe('kmsEncryptionKey create', () => {
     expect(kmsActions('useCases', 'AWS679f53fac002430cb0da5b7982bd2287')).toEqual(
       expect.arrayContaining(['kms:Encrypt', 'kms:Decrypt']));
   });
+
+  it('encrypts every log group, topic and state machine in every stack', () => {
+    const unencrypted: string[] = [];
+    for (const [stack, built] of Object.entries(stacks)) {
+      const template = Template.fromStack(built!);
+      const check = (type: string, encrypted: (props: Record<string, unknown>) => unknown) => {
+        for (const [id, resource] of Object.entries(template.findResources(type))) {
+          if (!encrypted(resource.Properties ?? {})) unencrypted.push(`${stack}/${id}`);
+        }
+      };
+      check('AWS::Logs::LogGroup', props => props.KmsKeyId);
+      check('AWS::SNS::Topic', props => props.KmsMasterKeyId);
+      check('AWS::StepFunctions::StateMachine', props =>
+        (props.EncryptionConfiguration as { Type?: string } | undefined)?.Type === 'CUSTOMER_MANAGED_KMS_KEY');
+    }
+    expect(unencrypted).toEqual([]);
+  });
+
+  it('encrypts the log groups API Gateway and AgentCore create themselves', () => {
+    const associations = Template.fromStack(stacks.orchestration).findResources('Custom::AWS');
+    const names = Object.values(associations)
+      .map(r => JSON.stringify(r.Properties.Create))
+      .filter(create => create.includes('associateKmsKey'));
+    expect(names.some(n => n.includes('API-Gateway-Execution-Logs_'))).toBe(true);
+    expect(names.some(n => n.includes('/aws/bedrock-agentcore/runtimes/'))).toBe(true);
+  });
+
+  it("lets CloudWatch Logs, and the deployment's own alarms and rules, use the key", () => {
+    const [key] = Object.values(Template.fromStack(stacks.foundation).findResources('AWS::KMS::Key'));
+    const policy = JSON.stringify(key.Properties.KeyPolicy);
+    expect(policy).toContain(`"Service":"logs.${TEST_ENV.region}.amazonaws.com"`);
+    expect(policy).toContain('"kms:EncryptionContext:aws:logs:arn"');
+    expect(policy).toContain(`:alarm:${mockConfig.appName}-*"`);
+    expect(policy).toContain(`:rule/${mockConfig.appName}-*"`);
+  });
+
+  it('lets the Lambdas that publish to the topics use the key', () => {
+    expect(kmsActions('orchestration', 'HitlNotifier')).toEqual(expect.arrayContaining(['kms:GenerateDataKey*']));
+    expect(policiesOf('orchestration', 'KnowledgeIndex')).toContain(`"kms:ViaService":"sns.${TEST_ENV.region}.amazonaws.com"`);
+  });
+});
+
+describe('kmsEncryptionKey warnings', () => {
+  const foundationWarnings = (overrides: Partial<AcceleratorConfig>): string[] => {
+    const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, ...overrides }, 'test', TEST_ENV);
+    return Annotations.fromStack(stacks.foundation).findWarning('*', Match.anyValue())
+      .map(w => JSON.stringify(w.entry.data));
+  };
+
+  it('warns when a production deployment keeps the keys AWS manages', () => {
+    expect(foundationWarnings({ deploymentType: 'prod' }).some(w => w.includes('production deployment'))).toBe(true);
+    expect(foundationWarnings({ deploymentType: 'prod', kmsEncryptionKey: 'create' })
+      .some(w => w.includes('production deployment'))).toBe(false);
+    expect(foundationWarnings({ deploymentType: 'dev' }).some(w => w.includes('production deployment'))).toBe(false);
+  });
+
+  it("says what an existing key's policy must allow for the logs and topics", () => {
+    const keyArn = `arn:aws:kms:${TEST_ENV.region}:${TEST_ENV.account}:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+    const warnings = foundationWarnings({ kmsEncryptionKey: keyArn });
+    expect(warnings.some(w => w.includes(`logs.${TEST_ENV.region}.amazonaws.com`) && w.includes('cloudwatch.amazonaws.com')))
+      .toBe(true);
+  });
 });
 
 describe('kmsEncryptionKey aws-managed', () => {
@@ -327,5 +389,20 @@ describe('kmsEncryptionKey aws-managed', () => {
         .flatMap(p => JSON.stringify(p.Properties.PolicyDocument).match(/kms:[A-Za-z*]+/g) ?? []);
       expect({ role, actions }).toEqual({ role, actions: [] });
     }
+  });
+
+  it('leaves the log groups, topics and state machines with the keys AWS manages', () => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
+    const orchestration = Template.fromStack(stacks.orchestration);
+    for (const group of Object.values(orchestration.findResources('AWS::Logs::LogGroup'))) {
+      expect(group.Properties.KmsKeyId).toBeUndefined();
+    }
+    for (const topic of Object.values(orchestration.findResources('AWS::SNS::Topic'))) {
+      expect(topic.Properties.KmsMasterKeyId).toBeUndefined();
+    }
+    for (const machine of Object.values(orchestration.findResources('AWS::StepFunctions::StateMachine'))) {
+      expect(machine.Properties.EncryptionConfiguration).toBeUndefined();
+    }
+    expect(JSON.stringify(orchestration.toJSON())).not.toContain('associateKmsKey');
   });
 });

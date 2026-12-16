@@ -4,8 +4,9 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as kms from "aws-cdk-lib/aws-kms";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sqs from "aws-cdk-lib/aws-sqs";
+import * as sfn from "aws-cdk-lib/aws-stepfunctions";
 import { Construct } from "constructs";
-import { AcceleratorConfig, appName, kmsEncryptionKey } from "./config";
+import { AcceleratorConfig, appName, isProduction, kmsEncryptionKey } from "./config";
 import { resourceNames } from "./names";
 import { partitionOf } from "./partition";
 
@@ -23,7 +24,7 @@ export function dataKeyAliasName(config: Pick<AcceleratorConfig, "appName">): st
 /**
  * The customer managed key the deployment's stores are encrypted with, from
  * `kmsEncryptionKey`: a new key, an existing one, or `undefined` for the keys AWS
- * manages. Call it once, in the Foundation stack, and pass the key on.
+ * manages, which synth warns about in production. Call it once, in the Foundation stack, and pass the key on.
  *
  * A key it creates rotates every year and, like the buckets and tables it
  * encrypts, is kept when the stack is deleted, with its alias: deleting it with
@@ -34,7 +35,14 @@ export function dataKeyAliasName(config: Pick<AcceleratorConfig, "appName">): st
  */
 export function dataKey(scope: Construct, config: AcceleratorConfig): kms.IKey | undefined {
   const choice = kmsEncryptionKey(config);
-  if (choice.kind === "aws-managed") return undefined;
+  if (choice.kind === "aws-managed") {
+    if (isProduction(config)) {
+      cdk.Annotations.of(scope).addWarningV2("accelerator:kmsEncryptionKey:production",
+        "This production deployment encrypts its data with keys AWS manages. Set kmsEncryptionKey to " +
+        "\"create\" or a key's ARN to control the key, its rotation and who can use it");
+    }
+    return undefined;
+  }
   if (choice.kind === "existing") return kms.Key.fromKeyArn(scope, "DataKey", choice.keyArn);
 
   const key = new kms.Key(scope, "DataKey", {
@@ -70,6 +78,14 @@ export function queueEncryption(key: kms.IKey | undefined): Pick<sqs.QueueProps,
   return key
     ? { encryption: sqs.QueueEncryption.KMS, encryptionMasterKey: key }
     : { encryption: sqs.QueueEncryption.SQS_MANAGED };
+}
+
+/**
+ * A state machine's encryption settings: the deployment's key, or the AWS owned
+ * key Step Functions uses by default. CDK gives the state machine's role the key's use.
+ */
+export function stateMachineEncryption(key: kms.IKey | undefined): Pick<sfn.StateMachineProps, "encryptionConfiguration"> {
+  return key ? { encryptionConfiguration: new sfn.CustomerManagedEncryptionConfiguration(key) } : {};
 }
 
 /**
@@ -175,4 +191,55 @@ export function memoryKey(scope: Construct, key: kms.IKey | undefined): kms.IKey
     return undefined;
   }
   return key;
+}
+
+/**
+ * Lets the AWS services that write to the deployment's encrypted log groups and
+ * topics use the key: CloudWatch Logs for this account's log groups, and
+ * CloudWatch alarms and EventBridge rules, named for the deployment, publishing
+ * to its alert topic. An existing key's policy can't be changed here, so synth
+ * warns with the statements its owner adds.
+ */
+export function allowServiceUse(scope: Construct, key: kms.IKey, config: AcceleratorConfig): void {
+  const stack = cdk.Stack.of(scope);
+  const partition = partitionOf(stack);
+  const deploymentPrefix = resourceNames(config).name("*");
+  const statements = [
+    new iam.PolicyStatement({
+      sid: "CloudWatchLogs",
+      principals: [new iam.ServicePrincipal(`logs.${stack.region}.amazonaws.com`)],
+      actions: ["kms:Encrypt*", "kms:Decrypt*", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"],
+      resources: ["*"],
+      conditions: {
+        ArnLike: { "kms:EncryptionContext:aws:logs:arn": `arn:${partition}:logs:${stack.region}:${stack.account}:log-group:*` },
+      },
+    }),
+    ...([
+      ["CloudWatchAlarms", "cloudwatch.amazonaws.com", `arn:${partition}:cloudwatch:${stack.region}:${stack.account}:alarm:${deploymentPrefix}`],
+      ["EventBridgeRules", "events.amazonaws.com", `arn:${partition}:events:${stack.region}:${stack.account}:rule/${deploymentPrefix}`],
+    ] as const).map(([sid, service, sourceArn]) => new iam.PolicyStatement({
+      sid,
+      principals: [new iam.ServicePrincipal(service)],
+      actions: ["kms:GenerateDataKey*", "kms:Decrypt"],
+      resources: ["*"],
+      conditions: { StringEquals: { "aws:SourceAccount": stack.account }, ArnLike: { "aws:SourceArn": sourceArn } },
+    })),
+  ];
+  const added = statements.map((s) => key.addToResourcePolicy(s, true).statementAdded).every(Boolean);
+  if (!added) {
+    cdk.Annotations.of(scope).addWarningV2("accelerator:kmsEncryptionKey:services",
+      "The key's policy must let these services use it, or log groups and alert topics fail to deploy " +
+      "or stay silent: " + statements.map((s) => JSON.stringify(stack.resolve(s.toStatementJson()))).join(" "));
+  }
+}
+
+/**
+ * Lets Step Functions write an encrypted state machine's execution logs: CDK
+ * adds this to a key it can change, so synth warns for an existing key.
+ */
+export function warnStepFunctionsLogDelivery(scope: Construct, key: kms.IKey): void {
+  if (key instanceof kms.Key) return;
+  cdk.Annotations.of(scope).addWarningV2("accelerator:kmsEncryptionKey:states",
+    "The key's policy must let the service principal delivery.logs.amazonaws.com kms:Decrypt*, so the " +
+    "state machines' execution logs can be written");
 }

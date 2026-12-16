@@ -4,10 +4,12 @@ import * as apigateway from "aws-cdk-lib/aws-apigateway";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as kms from "aws-cdk-lib/aws-kms";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 import { AcceleratorConfig, accessSettings, logRetentionDays } from "../config";
+import { encryptServiceLogGroup } from "../log-groups";
 import { jwtAuthorizerFunction } from "../jwt-authorizer";
 import { resourceNames } from "../names";
 import { acknowledge } from "../nag";
@@ -19,6 +21,8 @@ export interface AcceleratorApiProps {
   wafAclArn: string;
   /** The execute-api VPC endpoint. Required in the private network modes, unused in `regional-waf`. */
   executeApiVpcEndpointId?: string;
+  /** The deployment's key (`kmsEncryptionKey`), for the execution log group API Gateway creates; unset for AWS-managed keys. */
+  dataKey?: kms.IKey;
 }
 
 /**
@@ -120,10 +124,12 @@ export class AcceleratorApi extends Construct {
 
     // API Gateway creates the execution log group itself and keeps its logs
     // forever. This sets how long they're kept, whether or not it exists yet
-    new logs.LogRetention(this, "ExecutionLogRetention", {
-      logGroupName: `API-Gateway-Execution-Logs_${api.restApiId}/${api.deploymentStage.stageName}`,
+    const executionLogGroupName = `API-Gateway-Execution-Logs_${api.restApiId}/${api.deploymentStage.stageName}`;
+    const executionLogRetention = new logs.LogRetention(this, "ExecutionLogRetention", {
+      logGroupName: executionLogGroupName,
       retention: logRetentionDays(config),
     });
+    encryptServiceLogGroup(this, "ExecutionLogKey", executionLogGroupName, props.dataKey, executionLogRetention);
 
     // Errors API Gateway returns itself (a 401 from the authorizer, a 403 from WAF or
     // the resource policy, a 429 from throttling) need the CORS header too, or a

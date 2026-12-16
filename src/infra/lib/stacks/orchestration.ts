@@ -50,7 +50,8 @@ import {
   AGENT_DISPATCHER_SIGNER, callerAssertionKeyAlias, nameSignerRole, PIPELINE_EXECUTOR_SIGNER,
 } from "../caller-assertion";
 import { acknowledge } from "../nag";
-import { keyUseStatement, tableEncryption } from "../data-key";
+import { encryptServiceLogGroup } from "../log-groups";
+import { keyUseStatement, stateMachineEncryption, tableEncryption, warnStepFunctionsLogDelivery } from "../data-key";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -157,6 +158,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       userPool:                so.userPool,
       wafAclArn:               so.wafAclArn,
       executeApiVpcEndpointId: fo.executeApiVpcEndpointId,
+      dataKey:                 fo.dataKey,
     });
     const api = acceleratorApi.api;
 
@@ -643,11 +645,13 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     });
 
     // AgentCore creates its runtimes' log groups, and keeps their logs forever.
-    // This sets how long they're kept, on a log group that already exists too
-    const agentcoreLogRetention = (id: string, runtimeId: string) => new logs.LogRetention(this, id, {
-      logGroupName: `/aws/bedrock-agentcore/runtimes/${runtimeId}-DEFAULT`,
-      retention: logRetentionDays(config),
-    });
+    // This sets how long they're kept, on a log group that already exists too,
+    // and encrypts it with the deployment's key, when it has one
+    const agentcoreLogRetention = (id: string, runtimeId: string) => {
+      const logGroupName = `/aws/bedrock-agentcore/runtimes/${runtimeId}-DEFAULT`;
+      const retention = new logs.LogRetention(this, id, { logGroupName, retention: logRetentionDays(config) });
+      encryptServiceLogGroup(this, `${id}Key`, logGroupName, fo.dataKey, retention);
+    };
     agentcoreLogRetention("StrandsRuntimeLogRetention", strandsAgentcoreRuntime.agentRuntimeId);
 
     // So the Runtime container can call the tools registered in the Gateway
@@ -921,12 +925,14 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       topicName: names.name("hitl-expert"),
       displayName: "Accelerator HITL Expert Review Requests",
       enforceSSL: true,
+      masterKey: fo.dataKey,
     });
     expertTopic.addSubscription(new snsSubscriptions.EmailSubscription(config.hitlNotificationEmail));
     const userTopic = new sns.Topic(this, "UserNotificationTopic", {
       topicName: names.name("hitl-user"),
       displayName: "Accelerator HITL User Notifications",
       enforceSSL: true,
+      masterKey: fo.dataKey,
     });
 
     // ── Lambda: HITL Notifier ─────────────────────────────────────────────────
@@ -1323,6 +1329,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["sns:Publish"],
       resources: [alertTopicArn],
     }));
+    if (fo.dataKey) knowledgeIndexFn.addToRolePolicy(keyUseStatement(this, fo.dataKey, "sns"));
     new events.Rule(this, "OrphanedIndexCheckRule", {
       ruleName: names.name("orphaned-index-check"),
       description: "Daily check for knowledge indexes no use case uses",
@@ -1367,6 +1374,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     // base: the approval has gone through by then, so a decision that failed and
     // was put back never saves one (hitl-review-api's docstring).
     //
+    if (fo.dataKey) warnStepFunctionsLogDelivery(this, fo.dataKey);
     const sfnHitlLogGroup = new logs.LogGroup(this, "HitlSfnLogGroup", {
       logGroupName: `/aws/states/${names.name("hitl-workflow")}`,
     });
@@ -1498,6 +1506,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       stateMachineType: sfn.StateMachineType.STANDARD,
       logs: { destination: sfnHitlLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
+      ...stateMachineEncryption(fo.dataKey),
     });
     // SaveCorrection writes to the feedback bucket, which with kmsEncryptionKey set needs its key
     fo.feedbackBucket.encryptionKey?.grantEncrypt(hitlStateMachine);
@@ -1575,6 +1584,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       stateMachineType: sfn.StateMachineType.STANDARD,
       logs: { destination: sfnAgentLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
+      ...stateMachineEncryption(fo.dataKey),
     });
     acknowledge(agentExecutionStateMachine, {
       "AwsSolutions-SF1": "Logs errors only: logging every event would write users' questions and answers, " +

@@ -43,6 +43,7 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |
 | KMS (caller assertion key) | ~$1 | One key. Signing for each agent run, and checking in each tool that acts for the user, cost $0.15 per 10,000, as the key is an asymmetric (ECC) one, and these requests aren't in the KMS free tier |
+| KMS (data key) | $0 or ~$1 | Only with `kmsEncryptionKey` `create`: one key, rotated yearly, plus $0.03 per 10,000 requests, which S3 Bucket Keys and the services' caching keep low |
 | S3 Vectors | <$1 | Per-request + per-GB; negligible at dev scale |
 | VPC interface endpoints | $0 or ~$45 | None with `public`. With `vpc`, 3 endpoints (Bedrock, Comprehend, Textract) × 2 AZs, fixed whatever the traffic |
 | **Total** | **~$15–100/month with `public`, about $45 more with `vpc`** | `vpc` also needs a NAT or other egress, not counted |
@@ -61,6 +62,7 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 | DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
 | DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
 | KMS (caller assertion key) | ~$1–2 | The key, and a signature for each agent run |
+| KMS (data key) | $0 or ~$1–5 | Only with `kmsEncryptionKey` `create`: the key, and the requests of every store at this volume |
 | S3 Vectors | $2–10 | |
 | VPC interface endpoints | ~$45 | Fixed. None with `public` |
 | **Total** | **~$1,000–3,000/month** | Most of it is the answering model: a cheaper model, a higher cache hit rate or shorter answers lower it most |
