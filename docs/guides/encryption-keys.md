@@ -12,9 +12,9 @@ Every store the platform writes to is encrypted at rest. By default, each AWS se
 | You must control the key, and your organisation doesn't provide one | `create` | The Foundation stack creates one customer managed key in the deployment's account, with yearly rotation on. You can audit, disable or tighten it like any key of yours |
 | Your Landing Zone or security team provides keys, perhaps from a central security account | The key's ARN | The deployment uses that key. Its owner keeps control of it and of its policy, and the platform never deletes it |
 
-`create` makes the key in the deployment's own account and Region. To hold the key in a separate account, create it there and give its ARN.
+`create` makes the key in the deployment's own account and Region. To hold the key in a separate account, create it there and give its ARN. AgentCore Memory only accepts a key in its own account, so with a key from another account, Memory keeps the AWS-managed key, and synth warns about it.
 
-**Choose before the first deploy.** Some stores can only be given a key when they're created. Changing the setting on a running deployment can mean [removing the deployment](deployment.md#removing-a-deployment) and deploying it again.
+**Choose before the first deploy.** The S3 Vectors bucket, the OpenSearch Serverless collection and AgentCore Memory can only be given a key when they're created, and their names are fixed, so the deploy fails rather than replacing them. To change the setting on a running deployment, [remove the deployment](deployment.md#removing-a-deployment) and deploy it again, then upload its documents again; memories of users are lost. The buckets, tables and queues change in place: what they already hold stays readable, and only what's written after uses the new key.
 
 ## What the key encrypts
 
@@ -23,14 +23,17 @@ With `create` or a key's ARN, the key encrypts:
 - the knowledge and feedback S3 buckets, with S3 Bucket Keys to keep the number of KMS requests down
 - every DynamoDB table: conversations, the registry, the audit log, the cache, the review queue and the rest
 - the ingestion and feedback SQS queues, and their dead-letter queues
+- the vector store: the S3 Vectors bucket and every index in it, or the OpenSearch Serverless collection
+- the Bedrock Knowledge Base's data, which is kept in the S3 Vectors bucket, and the documents its ingestion holds while it reads them
+- AgentCore Memory, the long-term memory of each user, unless the key is in another account
 
-The vector store, AgentCore Memory, log groups, SNS topics and Step Functions state still use keys AWS manages.
+Log groups, SNS topics and Step Functions state still use keys AWS manages.
 
 ## Using a key of your own
 
 The key must be a symmetric encryption key in the deployment's Region; synth refuses one in another Region, or an alias instead of the key's ARN. The deployment's roles get permission to use it through their own IAM policies, which the stacks write, so the key's policy only has to let the deployment's account use it, and let S3 send bucket events to the queues.
 
-**A key in the deployment's account.** A key with the default key policy, which lets the account's IAM policies grant its use, needs one statement added, for the bucket events. Synth prints it, with the bucket's name, as a warning for each bucket.
+**A key in the deployment's account.** A key with the default key policy, which lets the account's IAM policies grant its use, needs two more kinds of statement, because two AWS services use the key as themselves rather than as the deployment's roles: S3, to send bucket events to the queues, and S3 Vectors' indexing service, `indexing.s3vectors.amazonaws.com`, to index the vectors. Synth prints each statement, with the bucket's name, as a warning.
 
 **A key in another account.** Its policy also needs a statement letting the deployment's account use it. Replace `111122223333` with the deployment's account:
 

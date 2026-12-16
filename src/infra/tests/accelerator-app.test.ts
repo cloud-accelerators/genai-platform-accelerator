@@ -292,6 +292,25 @@ describe('kmsEncryptionKey create', () => {
     expect(kmsActions('orchestration', 'HitlStateMachine')).toEqual(expect.arrayContaining(['kms:GenerateDataKey*']));
   });
 
+  // The policy documents of the roles whose logical IDs contain `role`, as one string
+  const policiesOf = (stack: keyof typeof stacks, role: string): string => JSON.stringify(
+    Object.values(Template.fromStack(stacks[stack]!).findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.Roles).includes(role))
+      .map(p => p.Properties.PolicyDocument));
+
+  it('lets the Lambdas that search or write vectors use the key, only through S3 Vectors', () => {
+    for (const [stack, role] of [['knowledge', 'InboundRag'], ['orchestration', 'IngestionFn']] as const) {
+      expect(policiesOf(stack, role)).toContain(`"kms:ViaService":"s3vectors.${TEST_ENV.region}.amazonaws.com"`);
+    }
+  });
+
+  it('lets the Lambdas and the agent runtime that use AgentCore Memory use the key, only through AgentCore', () => {
+    for (const role of ['RuntimeRouter', 'AgentCoreExecutionRole', 'Sessions']) {
+      expect({ role, uses: policiesOf('orchestration', role).includes(
+        `"kms:ViaService":"bedrock-agentcore.${TEST_ENV.region}.amazonaws.com"`) }).toEqual({ role, uses: true });
+    }
+  });
+
   it('lets the use cases stack write registry entries to the encrypted table', () => {
     expect(kmsActions('useCases', 'AWS679f53fac002430cb0da5b7982bd2287')).toEqual(
       expect.arrayContaining(['kms:Encrypt', 'kms:Decrypt']));

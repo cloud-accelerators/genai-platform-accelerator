@@ -9,7 +9,7 @@ import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources } from "../bedrock-iam";
-import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { s3VectorsAccessStatements } from "../s3vectors-iam";
 import { grantOpenSearchAccess } from "../opensearch-access";
 import { partitionOf } from "../partition";
 import { FoundationOutputs } from "./foundation";
@@ -118,7 +118,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       resources: bedrockModelResources(this, config),
     }));
     if (fo.s3VectorBucketArn) {         // s3vectors, or bedrock-kb with a stack-created KB
-      inboundRagFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => inboundRagFn.addToRolePolicy(s));
     }
     // Reranking (ADR-027): the model is called in rerankRegion, which can differ from
     // this stack's. bedrock:Rerank itself takes no resource, so it's granted on *
@@ -199,7 +199,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     fo.hitlTable.grantReadWriteData(feedbackLoopFn);          // checks the review is approved, marks it RESOLVED
     fo.useCaseRegistryTable.grantReadData(feedbackLoopFn);    // resolves the use case's index
     if (fo.s3VectorBucketArn) {
-      feedbackLoopFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => feedbackLoopFn.addToRolePolicy(s));
     }
     feedbackLoopFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "BedrockEmbed",

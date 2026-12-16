@@ -1,4 +1,4 @@
-import { Template, Match } from 'aws-cdk-lib/assertions';
+import { Annotations, Template, Match } from 'aws-cdk-lib/assertions';
 import { AcceleratorFoundationStack } from '../lib/stacks/foundation';
 import { mockConfig } from './fixtures/mock-config';
 import { createTestApp } from './fixtures/stack-builder';
@@ -668,6 +668,87 @@ describe('AcceleratorFoundationStack', () => {
       for (const table of Object.values(existing.findResources('AWS::DynamoDB::Table'))) {
         expect(table.Properties.SSESpecification.KMSMasterKeyId).toBe(keyArn);
       }
+    });
+  });
+
+  describe('kmsEncryptionKey for the vector stores and AgentCore Memory', () => {
+    const sameAccountKey = `arn:aws:kms:${REGION}:${ACCOUNT}:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+    const otherAccountKey = `arn:aws:kms:${REGION}:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+    const build = (overrides: Partial<typeof mockConfig>) => {
+      const stack = new AcceleratorFoundationStack(createTestApp(), 'TestFoundation', {
+        config: { ...mockConfig, ...overrides },
+        tags: { Environment: 'test' },
+        env: { account: ACCOUNT, region: REGION },
+      });
+      return { template: Template.fromStack(stack), annotations: Annotations.fromStack(stack) };
+    };
+
+    it('leaves them on the keys AWS manages by default', () => {
+      const vectors = template.findResources('AWS::S3Vectors::VectorBucket');
+      for (const bucket of Object.values(vectors)) expect(bucket.Properties.EncryptionConfiguration).toBeUndefined();
+      for (const memory of Object.values(template.findResources('AWS::BedrockAgentCore::Memory'))) {
+        expect(memory.Properties.EncryptionKeyArn).toBeUndefined();
+      }
+    });
+
+    describe('create, with a Knowledge Base', () => {
+      let created: Template;
+      beforeAll(() => {
+        created = build({ kmsEncryptionKey: 'create', enableBedrockKnowledgeBase: true }).template;
+      });
+      const keyArn = { 'Fn::GetAtt': [Match.stringLikeRegexp('^DataKey'), 'Arn'] };
+
+      it('encrypts the vector bucket, and lets S3 Vectors index it with the key', () => {
+        created.hasResourceProperties('AWS::S3Vectors::VectorBucket', {
+          EncryptionConfiguration: { SseType: 'aws:kms', KmsKeyArn: keyArn },
+        });
+        created.hasResourceProperties('AWS::KMS::Key', {
+          KeyPolicy: { Statement: Match.arrayWith([Match.objectLike({
+            Principal: { Service: 'indexing.s3vectors.amazonaws.com' },
+            Action: 'kms:Decrypt',
+            Condition: Match.objectLike({ StringEquals: { 'aws:SourceAccount': ACCOUNT } }),
+          })]) },
+        });
+      });
+
+      it('encrypts AgentCore Memory', () => {
+        created.hasResourceProperties('AWS::BedrockAgentCore::Memory', { EncryptionKeyArn: keyArn });
+      });
+
+      it("encrypts the Knowledge Base's ingestion data, and lets its role use the key", () => {
+        created.hasResourceProperties('AWS::Bedrock::DataSource', {
+          ServerSideEncryptionConfiguration: { KmsKeyArn: keyArn },
+        });
+        const kbPolicies = Object.values(created.findResources('AWS::IAM::Policy'))
+          .filter(p => JSON.stringify(p.Properties.Roles).includes('KnowledgeBaseRole'));
+        const statements = JSON.stringify(kbPolicies.map(p => p.Properties.PolicyDocument.Statement));
+        expect(statements).toContain(`"kms:ViaService":"s3vectors.${REGION}.amazonaws.com"`);
+        expect(statements).toContain('kms:GenerateDataKey');
+      });
+    });
+
+    it("encrypts the OpenSearch collection with the key", () => {
+      const policies = build({ kmsEncryptionKey: sameAccountKey, vectorStoreBackend: 'opensearch' }).template
+        .findResources('AWS::OpenSearchServerless::SecurityPolicy', { Properties: { Type: 'encryption' } });
+      const policy = JSON.parse(Object.values(policies)[0].Properties.Policy);
+      expect(policy).toMatchObject({ AWSOwnedKey: false, KmsARN: sameAccountKey });
+    });
+
+    it("encrypts Memory with an existing key in the deployment's account", () => {
+      build({ kmsEncryptionKey: sameAccountKey }).template
+        .hasResourceProperties('AWS::BedrockAgentCore::Memory', { EncryptionKeyArn: sameAccountKey });
+    });
+
+    it('keeps Memory on the AWS-managed key, with a warning, for a key in another account', () => {
+      const { template: other, annotations } = build({ kmsEncryptionKey: otherAccountKey });
+      for (const memory of Object.values(other.findResources('AWS::BedrockAgentCore::Memory'))) {
+        expect(memory.Properties.EncryptionKeyArn).toBeUndefined();
+      }
+      other.hasResourceProperties('AWS::S3Vectors::VectorBucket', {
+        EncryptionConfiguration: { SseType: 'aws:kms', KmsKeyArn: otherAccountKey },
+      });
+      annotations.hasWarning('*', Match.stringLikeRegexp('AgentCore Memory only accepts a key in its own account'));
+      annotations.hasWarning('*', Match.stringLikeRegexp('must let S3 Vectors index'));
     });
   });
 });

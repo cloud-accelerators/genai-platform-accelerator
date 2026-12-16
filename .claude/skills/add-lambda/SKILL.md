@@ -88,7 +88,7 @@ fo.someTable.grantReadWriteData(myFn);  // grant only what it needs
 - Use `serviceCode`, not `lambda.Code.fromAsset`: it leaves `tests/` and Python caches out of the package and its fingerprint
 - If the Lambda has a `requirements.txt`, use `serviceCode` with bundling (see "Adding a new Lambda" in `CLAUDE.md`)
 - Bedrock invoke permissions: `bedrockModelResources(this, config)` from `lib/bedrock-iam.ts` (with `allowedModelIds` set, it grants only those models and the embedding model)
-- Vector store access: `s3VectorsAccessStatement(...)` from `lib/s3vectors-iam.ts` and/or `aoss:APIAccessAll`, plus `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
+- Vector store access: `s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey)` from `lib/s3vectors-iam.ts` and/or `aoss:APIAccessAll`, plus `VECTOR_STORE_BACKEND` / `S3_VECTOR_BUCKET_NAME` env vars
 - Never write a literal `arn:aws:` — use `arn:${partitionOf(this)}:`
 
 ## Wiring the trigger

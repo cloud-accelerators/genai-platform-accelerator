@@ -21,7 +21,10 @@ import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "
 import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, modelArn, PromptRouters } from "../prompt-routers";
 import { acknowledge } from "../nag";
-import { QueueDestination, bucketEncryption, dataKey as createDataKey, queueEncryption, tableEncryption } from "../data-key";
+import {
+  QueueDestination, allowVectorIndexing, bucketEncryption, dataKey as createDataKey, keyUseStatement, memoryKey,
+  queueEncryption, tableEncryption,
+} from "../data-key";
 import { openSearchCollectionName } from "../opensearch-access";
 
 /**
@@ -67,6 +70,8 @@ export interface FoundationOutputs {
   // AgentCore
   agentcoreMemoryId: string;
   agentcoreMemoryArn: string;
+  /** The key AgentCore Memory is encrypted with; unset for the AWS-managed key. */
+  agentcoreMemoryKey?: kms.IKey;
   // S3 Vectors (set for s3vectors, and for bedrock-kb when this stack creates the KB)
   s3VectorBucketName: string;
   s3VectorBucketArn?: string;
@@ -229,7 +234,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         type: "encryption",
         policy: JSON.stringify({
           Rules: [{ ResourceType: "collection", Resource: [`collection/${collection}`] }],
-          AWSOwnedKey: true,
+          // Fixed when the collection is created: a different key needs a new collection
+          ...(dataKey ? { AWSOwnedKey: false, KmsARN: dataKey.keyArn } : { AWSOwnedKey: true }),
         }),
       });
 
@@ -270,12 +276,19 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       memoryName: names.underscored("conversation_memory"),
       description: "Long-term memory - each user's preferences, from their conversations",
       expirationDuration: cdk.Duration.days(MEMORY_EXPIRY_DAYS),
+      // Fixed when the memory is created. Memory only accepts a key in its own
+      // account, so with one from another account it keeps the AWS-managed key
+      kmsKey: memoryKey(this, dataKey),
       memoryStrategies: [
         new agentcore.ManagedMemoryStrategy(agentcore.MemoryStrategyType.USER_PREFERENCE, {
           strategyName: names.underscored("user_preference"),
           namespaces: [memoryNamespace(PREFERENCES)],
         }),
       ],
+    });
+    acknowledge(agentcoreMemory, {
+      "AwsSolutions-IAM5[Action::kms:ReEncrypt*]": "With kmsEncryptionKey set, CDK grants Memory's own role the " +
+        "KMS actions AgentCore Memory needs on that one key, kms:ReEncrypt* among them (AgentCore's storage encryption docs)",
     });
     // The construct has no setting for either of these
     const cfnMemory = agentcoreMemory.node.children.find(
@@ -447,9 +460,12 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     let s3VectorBucketArn: string | undefined;
     if (props.config.vectorStoreBackend === "s3vectors" || createKnowledgeBase) {
       const vectorBucketLogicalName = names.global("vectors", this.account, this.region);
+      // Fixed when the bucket is created: a different key needs a new bucket
       const vectorBucket = new s3vectors.CfnVectorBucket(this, "S3VectorBucket", {
         vectorBucketName: vectorBucketLogicalName,
+        ...(dataKey && { encryptionConfiguration: { sseType: "aws:kms", kmsKeyArn: dataKey.keyArn } }),
       });
+      if (dataKey) allowVectorIndexing(this, dataKey, vectorBucketLogicalName);
       s3VectorBucketName = vectorBucketLogicalName;
       s3VectorBucketArn  = vectorBucket.attrVectorBucketArn;
 
@@ -474,7 +490,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         "the data source that points at the knowledge bucket");
     }
     if (createKnowledgeBase) {
-      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config, names);
+      const kb = this.createKnowledgeBase(knowledgeBucket, s3VectorBucketArn!, props.config, names, dataKey);
       bedrockKnowledgeBaseId           = kb.knowledgeBaseId;
       bedrockKnowledgeBaseDataSourceId = kb.dataSourceId;
     }
@@ -518,6 +534,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       wsConnectionsTable,
       agentcoreMemoryId: agentcoreMemory.memoryId,
       agentcoreMemoryArn: agentcoreMemory.memoryArn,
+      agentcoreMemoryKey: agentcoreMemory.kmsKey,
       s3VectorBucketName,
       s3VectorBucketArn,
       bedrockKnowledgeBaseId,
@@ -537,7 +554,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
    */
   private createKnowledgeBase(knowledgeBucket: s3.IBucket, vectorBucketArn: string,
                               config: AcceleratorConfig,
-                              names: ResourceNames): { knowledgeBaseId: string; dataSourceId: string } {
+                              names: ResourceNames, dataKey: kms.IKey | undefined,
+  ): { knowledgeBaseId: string; dataSourceId: string } {
     const { embeddingModelId, knowledgeBaseParsingModelId: parsingModelId } = config;
     const dimension = EMBEDDING_DIMENSIONS[embeddingModelId];
     if (!dimension) {
@@ -578,6 +596,11 @@ export class AcceleratorFoundationStack extends cdk.Stack {
         "(s3:GetObject*, s3:GetBucket*, s3:List*)",
     });
     knowledgeBucket.grantRead(role, "documents/*");
+    if (dataKey) {
+      // Its index, in the encrypted vector bucket, and the documents it holds while it ingests them
+      role.addToPolicy(keyUseStatement(this, dataKey, "s3vectors"));
+      dataKey.grant(role, "kms:GenerateDataKey", "kms:Decrypt");
+    }
     role.addToPolicy(new iam.PolicyStatement({
       actions:   ["bedrock:InvokeModel"],
       // The parsing model, through its inference profile, as the other roles call models
@@ -651,6 +674,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       // found twice, or after they're deleted through the new one. On a stack
       // delete it goes before the index it removes them from.
       dataDeletionPolicy: "DELETE",
+      // Bedrock keeps each document's text here while it ingests it
+      ...(dataKey && { serverSideEncryptionConfiguration: { kmsKeyArn: dataKey.keyArn } }),
     });
     // Syncs each new data source, so a replaced one reads every document again
     // straight away rather than at the next upload

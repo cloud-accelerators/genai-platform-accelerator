@@ -33,7 +33,7 @@ import { SERVICE_ASSET_EXCLUDE, serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
 import { bedrockModelResources, guardrailsAccessStatement } from "../bedrock-iam";
 import { invokeAgentLambdasStatement, invokeLambdasStatement } from "../invoke-iam";
-import { s3VectorsAccessStatement } from "../s3vectors-iam";
+import { s3VectorsAccessStatements } from "../s3vectors-iam";
 import { grantOpenSearchAccess } from "../opensearch-access";
 import { FoundationOutputs } from "./foundation";
 import { SecurityOutputs } from "./security";
@@ -50,7 +50,7 @@ import {
   AGENT_DISPATCHER_SIGNER, callerAssertionKeyAlias, nameSignerRole, PIPELINE_EXECUTOR_SIGNER,
 } from "../caller-assertion";
 import { acknowledge } from "../nag";
-import { tableEncryption } from "../data-key";
+import { keyUseStatement, tableEncryption } from "../data-key";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -510,6 +510,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) runtimeStrandsFn.addToRolePolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
     runtimeStrandsFn.addToRolePolicy(invokeAgentLambdasStatement(this, names));
 
     // ── AgentCore Execution Role ─────────────────────────────────────────────
@@ -546,6 +547,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) agentcoreExecutionRole.addToPolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
     // The agent counts its model's failures there, for the circuit check
     fo.costBudgetTable.grantWriteData(agentcoreExecutionRole);
     // Document search is the only Lambda the container calls: its other tools
@@ -815,6 +817,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:RetrieveMemoryRecords"],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) runtimeRouterFn.addToRolePolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
     runtimeRouterFn.addToRolePolicy(invokeLambdasStatement(this, names, [
       "circuit-breaker", "pre-validation", "semantic-cache", "runtime-simple-rag", "runtime-strands",
       "llm-judge", "quality-exception",
@@ -880,7 +883,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.metricsTable.grantReadWriteData(ingestionFn);
     fo.useCaseRegistryTable.grantReadData(ingestionFn);   // per-use-case index + chunk strategy
     if (fo.s3VectorBucketArn) {
-      ingestionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => ingestionFn.addToRolePolicy(s));
     }
     // Scanned PDFs, which have no text layer, are read with Textract's asynchronous
     // text detection, which reads any number of pages (and reads the PDF from S3
@@ -1055,6 +1058,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       actions: ["bedrock-agentcore:CreateEvent"],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) asyncPostprocessorFn.addToRolePolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
     // Counts the agent's tokens against the user, use case and global daily budgets,
     // as the router does for sync turns
     fo.costBudgetTable.grantWriteData(asyncPostprocessorFn);
@@ -1150,6 +1154,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) sessionsFn.addToRolePolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
 
     // ── Lambda: Documents ────────────────────────────────────────────────────
     // Administrators list, upload and delete a use case's documents and delete
@@ -1192,7 +1197,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.metricsTable.grantReadWriteData(documentsFn);
     // Deleting a reviewed answer removes it from the use case's vector store
     if (fo.s3VectorBucketArn) {
-      documentsFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => documentsFn.addToRolePolicy(s));
     }
 
     // ── Lambda: Use Case Deletion ────────────────────────────────────────────
@@ -1232,7 +1237,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     fo.feedbackBucket.grantRead(useCaseDeletionFn, "corrections/*");
     fo.feedbackBucket.grantDelete(useCaseDeletionFn, "corrections/*");
     if (fo.s3VectorBucketArn) {
-      useCaseDeletionFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => useCaseDeletionFn.addToRolePolicy(s));
       // Only this Lambda deletes whole indexes
       useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "S3VectorsDeleteIndex",
@@ -1251,6 +1256,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       ],
       resources: [fo.agentcoreMemoryArn],
     }));
+    if (fo.agentcoreMemoryKey) useCaseDeletionFn.addToRolePolicy(keyUseStatement(this, fo.agentcoreMemoryKey, "bedrock-agentcore"));
     // Invokes itself, by name, to run the deletion in the background
     useCaseDeletionFn.addToRolePolicy(new iam.PolicyStatement({
       sid: "RunInTheBackground",
@@ -1295,7 +1301,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       conditions: { StringLike: { "s3:prefix": ["documents/*"] } },
     }));
     if (fo.s3VectorBucketArn) {
-      knowledgeIndexFn.addToRolePolicy(s3VectorsAccessStatement(fo.s3VectorBucketArn));
+      s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => knowledgeIndexFn.addToRolePolicy(s));
       knowledgeIndexFn.addToRolePolicy(new iam.PolicyStatement({
         sid: "S3VectorsListAndDeleteIndexes",
         actions: ["s3vectors:ListIndexes", "s3vectors:DeleteIndex"],
