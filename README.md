@@ -21,16 +21,16 @@ Each box is described in [docs/architecture/](docs/architecture/), with request 
 
 ### The foundational layers
 
-Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/glossary.md).
+Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/glossary.md). Each layer's name links to its detail.
 
 | Layer | What it provides | Why you want it |
 |---|---|---|
-| **Entry and sign-in** | One REST and WebSocket API behind AWS WAF; sign-in with Cognito, your own identity provider, IAM or API keys | One front door to secure and monitor, open only to approved people and systems |
-| **Runtime router** | Daily token budget checks, a semantic cache and the registry of each assistant's settings | Spending is checked before any model is called, repeated questions cost almost nothing, and a new assistant needs no redeploy |
-| **Runtimes** | Simple RAG, Strands agent, managed agent (AgentCore Harness) or Pipeline, chosen per assistant | Each assistant uses the pattern it needs, and can switch without a redeploy |
-| **Knowledge and models** | Bedrock models, automatic document ingestion into a vector store, conversation history and AgentCore Memory | Uploaded documents become searchable, and models change without code changes |
-| **Checks** | Bedrock Guardrails, an LLM-as-Judge that scores answers against their sources, and human review | Unsafe questions and answers are blocked, and doubtful answers go to an expert first |
-| **Across every assistant** | Daily token budgets, a nightly evaluation, tracing and metrics, and an audit record of every request | You can limit and see spending, notice when answers get worse, and show who asked what |
+| **[Entry and sign-in](docs/security.md#how-a-request-is-authenticated-and-authorised)** | One REST and WebSocket API behind AWS WAF; sign-in with Cognito, your own identity provider, IAM or API keys | One front door to secure and monitor, open only to approved people and systems |
+| **[Runtime router](docs/architecture/platform-rules.md#request-pipeline)** | Daily token budget checks, a semantic cache and the registry of each assistant's settings | Spending is checked before any model is called, repeated questions cost almost nothing, and a new assistant needs no redeploy |
+| **[Runtimes](docs/guides/choosing-a-runtime.md)** | Simple RAG, Strands agent, managed agent (AgentCore Harness) or Pipeline, chosen per assistant | Each assistant uses the pattern it needs, and can switch without a redeploy |
+| **[Knowledge and models](docs/architecture/data-flows.md)** | Bedrock models, automatic document ingestion into a vector store, conversation history and AgentCore Memory | Uploaded documents become searchable, and models change without code changes |
+| **[Checks](docs/architecture/platform-rules.md#answer-quality)** | Bedrock Guardrails, an LLM-as-Judge that scores answers against their sources, and human review | Unsafe questions and answers are blocked, and doubtful answers go to an expert first |
+| **[Across every assistant](docs/architecture/README.md#why-this-architecture)** | Daily token budgets, a nightly evaluation, tracing and metrics, and an audit record of every request | You can limit and see spending, notice when answers get worse, and show who asked what |
 
 ### Why a platform
 
