@@ -117,7 +117,7 @@ flowchart TB
     subgraph own ["Accelerator-managed index"]
         Chunk["extract · chunk · embed\n(embeddingModelId)"]
         S3V["S3VectorStore\nS3 Vectors query_vectors\ntop-K ≤ 100 · cosine\npay-per-query — no minimum cost"]
-        OS["OpenSearchVectorStore\nAOSS kNN — HNSW index\nany top-K · all distance metrics\n~$350/month minimum OCU cost"]
+        OS["OpenSearchVectorStore\nAOSS kNN — HNSW index\nany top-K · all distance metrics"]
         Chunk -->|"s3vectors (default)"| S3V
         Chunk -->|"opensearch"| OS
     end
