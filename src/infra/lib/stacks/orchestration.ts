@@ -735,9 +735,15 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
         // then blocked. These keep the telemetry and leave message text out: the
         // first for the Bedrock instrumentation, the second (an empty list of
         // attributes not to redact) for Strands' own
+        // The third turns off its OpenTelemetry metrics, and keeps its traces and
+        // logs. Their dimensions held a request's IDs (event_loop_cycle_id,
+        // tool_use_id, a session's host name), so every request created custom
+        // metrics in the bedrock-agentcore namespace that no one could chart.
+        // AgentCore's own metrics for the harness don't come from it
         environmentVariables: {
           OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false",
           OTEL_SEMCONV_STABILITY_OPT_IN: "gen_ai_unredacted_attributes=",
+          OTEL_METRICS_EXPORTER: "none",
         },
         environment: { agentCoreRuntimeEnvironment: {
           // Sessions end with each request; this only catches one left open

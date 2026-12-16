@@ -147,6 +147,8 @@ The impact is low for agents that only read, as the user sees only the checked a
 
 `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` and `DISABLE_ADOT_OBSERVABILITY` weren't used: other projects report that the first moves the text to traces, and the second removes all of the telemetry.
 
+**What the harness measures:** the harness's OpenTelemetry metrics went to CloudWatch with dimensions that are new for every request: the agent loop's cycle ID, each tool call's ID and the session's host name. On dev (16&nbsp;Dec&nbsp;2026), one system-test run created 526 custom metrics that no one could chart or alarm on, each billed for every hour it received data. So the harness also sets `OTEL_METRICS_EXPORTER=none`. Its traces and logs stay on, AgentCore's own metrics for it don't come from this exporter, and the platform's metrics come from agent-dispatcher. A system test checks that the harness's log holds no metric with those dimensions.
+
 AgentCore creates its runtimes' log groups with no expiry, so the stack sets `logRetentionDays` (90 days by default) on the harness's and the Strands container's. Logs written before these settings keep their text until then.
 
 **Alternatives:**
