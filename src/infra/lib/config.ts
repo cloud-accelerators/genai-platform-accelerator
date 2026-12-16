@@ -141,6 +141,15 @@ export interface AcceleratorConfig {
    */
   logRetentionDays?: number;
   /**
+   * The KMS key the deployment's stores are encrypted with. `aws-managed`, the
+   * default, keeps the keys AWS manages for each service. `create` has the
+   * Foundation stack create one customer managed key in the deployment's account,
+   * rotated every year and kept when the stack is deleted; the teardown script
+   * deletes it. A key ARN, in the deployment's Region, uses an existing key, which
+   * is never deleted. Choose it before the first deploy.
+   */
+  kmsEncryptionKey?: string;
+  /**
    * The name of this deployment. Default `genai-accelerator`. Every resource name
    * starts with it (see lib/names.ts), it is the default `Project` tag (a `Project`
    * in `tags` wins), and it names the AppConfig application that holds the
@@ -556,6 +565,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkNoQuotedBooleans(config);
   isProduction(config);
   logRetentionDays(config);
+  kmsEncryptionKey(config);
   checkGatewaySettings(config);
   managedAgentSettings(config);
   strandsMaxTurns(config);
@@ -1323,6 +1333,34 @@ export function logRetentionDays(config: Pick<AcceleratorConfig, "logRetentionDa
     throw new Error(`logRetentionDays must be one of ${LOG_RETENTION_PERIODS.join(", ")}. Got ${JSON.stringify(days)}`);
   }
   return days;
+}
+
+/** The deployment's choice of encryption key: the keys AWS manages, one the platform creates, or an existing key. */
+export type KmsEncryptionKey =
+  | { kind: "aws-managed" }
+  | { kind: "create" }
+  | { kind: "existing"; keyArn: string };
+
+/**
+ * The deployment's `kmsEncryptionKey`, or `aws-managed`; throws for anything but
+ * `aws-managed`, `create` or the ARN of a key in the deployment's Region.
+ */
+export function kmsEncryptionKey(config: Pick<AcceleratorConfig, "kmsEncryptionKey" | "region">): KmsEncryptionKey {
+  const setting: unknown = config.kmsEncryptionKey;
+  if (setting === undefined || setting === "aws-managed") return { kind: "aws-managed" };
+  if (setting === "create") return { kind: "create" };
+  const usage = 'kmsEncryptionKey must be "aws-managed", "create" or the ARN of a KMS key';
+  if (typeof setting !== "string") throw new Error(`${usage}. Got ${JSON.stringify(setting)}`);
+  const arn = /^arn:aws[a-z-]*:kms:([a-z0-9-]+):\d{12}:(key|alias)\/.+$/.exec(setting);
+  if (!arn) throw new Error(`${usage}, such as arn:aws:kms:eu-west-1:111122223333:key/<key ID>. Got "${setting}"`);
+  if (arn[2] === "alias") {
+    throw new Error(`kmsEncryptionKey must be a key's ARN, not an alias's: some services accept only a key ARN. Got "${setting}"`);
+  }
+  if (arn[1] !== config.region) {
+    throw new Error(`kmsEncryptionKey must be a key in the deployment's Region, ${config.region}: ` +
+      `services can only use a key in their own Region. Got a key in ${arn[1]}`);
+  }
+  return { kind: "existing", keyArn: setting };
 }
 
 /** `appName` when it isn't set. */

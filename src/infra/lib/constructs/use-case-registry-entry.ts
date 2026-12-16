@@ -174,7 +174,7 @@ export function registerUseCase(
   }
   checkIndexAccess(scope, useCaseId, item);
   const physicalResourceId = cr.PhysicalResourceId.of(`${useCaseId}-registry`);
-  return new cr.AwsCustomResource(scope, "RegistryEntry", {
+  const entry = new cr.AwsCustomResource(scope, "RegistryEntry", {
     resourceType: "Custom::AcceleratorUseCaseRegistry",
     // putItem and deleteItem are in the SDK built into Lambda, so skip
     // downloading the latest SDK from npm on every run.
@@ -217,4 +217,7 @@ export function registerUseCase(
       }),
     ]),
   });
+  // Only with kmsEncryptionKey set: writing to the table then needs its key
+  registryTable.encryptionKey?.grantEncryptDecrypt(entry);
+  return entry;
 }

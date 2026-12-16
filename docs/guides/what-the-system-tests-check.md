@@ -68,6 +68,7 @@ Every system test folder, and what the tests in it check, for working out which 
 - With `allowedModelIds` set: the registry refusing a model that isn't allowed and offering only the allowed ones, and a use case whose model was taken off the list answering with the deployment's model
 - With `-m disruptive`: turning human review off for the deployment in AppConfig delivering a low-scored answer instead of escalating it
 - A model override set in the `incident-switches` AppConfig profile reaching the circuit breaker
+- With `kmsEncryptionKey` set, both buckets, every table and every queue being encrypted with the chosen key, and with `create`, the key rotating every year and carrying the platform's tag. Skips with `aws-managed`
 - Every log group the deployment writes to keeping its logs for `logRetentionDays`, and both buckets deleting old file versions after 90 days
 - A CloudWatch alarm, set to `ALARM` by hand, publishing to the alert topic. It skips if that alarm is already in `ALARM`. It can't check that the email arrived, so check the alert address's inbox
 - Each alarm on a platform failure metric, and each dead-letter queue alarm, going into `ALARM` once its series gets a datapoint or its queue a message, and the API and review workflow alarms naming the deployed API and state machine. An alarm already in `ALARM` is left out

@@ -1,6 +1,5 @@
 import * as cdk from "aws-cdk-lib";
 import * as s3 from "aws-cdk-lib/aws-s3";
-import * as s3n from "aws-cdk-lib/aws-s3-notifications";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as opensearch from "aws-cdk-lib/aws-opensearchserverless";
@@ -9,6 +8,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as bedrock from "aws-cdk-lib/aws-bedrock";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as kms from "aws-cdk-lib/aws-kms";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
@@ -21,6 +21,7 @@ import { MEMORY_EXPIRY_DAYS, PREFERENCES, USE_CASE_KEY, memoryNamespace } from "
 import { cdkHelperLogGroup } from "../log-groups";
 import { hasPromptRouters, modelArn, PromptRouters } from "../prompt-routers";
 import { acknowledge } from "../nag";
+import { QueueDestination, bucketEncryption, dataKey as createDataKey, queueEncryption, tableEncryption } from "../data-key";
 import { openSearchCollectionName } from "../opensearch-access";
 
 /**
@@ -35,6 +36,8 @@ const OLD_VERSIONS_RULE: s3.LifecycleRule = {
 
 /** Resources the Foundation stack shares with the stacks deployed after it. */
 export interface FoundationOutputs {
+  /** The key `kmsEncryptionKey` chose, created or existing; unset for the keys AWS manages. */
+  dataKey?: kms.IKey;
   knowledgeBucket: s3.Bucket;
   feedbackBucket: s3.Bucket;
   cacheTable: dynamodb.Table;
@@ -96,11 +99,18 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     // or endpoints. serviceNetwork() refuses settings that need a VPC.
     const network = serviceNetwork(props.config) === "vpc" ? this.vpcNetwork(props.config, names) : undefined;
 
+    // ── Encryption key (kmsEncryptionKey) ───────────────────────────────────
+    // undefined keeps the keys AWS manages; otherwise every store below uses it
+    const dataKey = createDataKey(this, props.config);
+
     // ── S3 Buckets ──────────────────────────────────────────────────────────
+    // Plain strings, so the queues' key policies can name the buckets without depending on them
+    const knowledgeBucketName = names.global("knowledge", this.account, this.region);
+    const feedbackBucketName = names.global("feedback", this.account, this.region);
     const knowledgeBucket = new s3.Bucket(this, "KnowledgeBucket", {
-      bucketName: names.global("knowledge", this.account, this.region),
+      bucketName: knowledgeBucketName,
       versioned: true,
-      encryption: s3.BucketEncryption.S3_MANAGED,
+      ...bucketEncryption(dataKey),
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       // Refuses any request not made over HTTPS (aws:SecureTransport)
       enforceSSL: true,
@@ -122,9 +132,9 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     });
 
     const feedbackBucket = new s3.Bucket(this, "FeedbackBucket", {
-      bucketName: names.global("feedback", this.account, this.region),
+      bucketName: feedbackBucketName,
       versioned: true,
-      encryption: s3.BucketEncryption.S3_MANAGED,
+      ...bucketEncryption(dataKey),
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       // Refuses any request not made over HTTPS (aws:SecureTransport)
       enforceSSL: true,
@@ -144,7 +154,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
 
     // Each use case's entries by expiry, so a lookup reads only its own that haven't
@@ -168,7 +178,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     metricsTable.addGlobalSecondaryIndex({
       indexName: "byDate",
@@ -182,7 +192,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       tableName: names.name("hitl-queue"),
       partitionKey: { name: "reviewId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     acknowledge(hitlTable, {
       "AwsSolutions-DDB3": "Point-in-time recovery for the review queue is open work under NFR-8",
@@ -288,7 +298,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
 
     // Conversation history: one session per conversation, each owned by one caller
@@ -299,7 +309,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     // Each caller's conversations, most recently used first. Only a session's
     // record (turnIndex -1) has userId, so the turns aren't in the index
@@ -316,7 +326,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "budgetKey", type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: "ttl",
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     acknowledge(costBudgetTable, {
       "AwsSolutions-DDB3": "Holds today's token counters and recent model failures, which expire; " +
@@ -328,7 +338,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       tableName: names.name("ingestion"),
       partitionKey: { name: "documentId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     acknowledge(ingestionTable, {
       "AwsSolutions-DDB3": "Ingestion status only: uploading a document again rebuilds its record",
@@ -350,7 +360,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     const ingestionDlq = new sqs.Queue(this, "IngestionDlq", {
       queueName: names.name("ingestion-dlq"),
       retentionPeriod: cdk.Duration.days(14),
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      ...queueEncryption(dataKey),
       enforceSSL: true,
     });
     const ingestionQueue = new sqs.Queue(this, "IngestionQueue", {
@@ -359,7 +369,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       // message stays hidden while being processed and isn't re-queued mid-flight.
       visibilityTimeout: cdk.Duration.minutes(11),
       deadLetterQueue: { queue: ingestionDlq, maxReceiveCount: 3 },
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      ...queueEncryption(dataKey),
       enforceSSL: true,
     });
     // Created: chunk and index the document. Removed (a delete, or a delete
@@ -368,7 +378,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     for (const event of [s3.EventType.OBJECT_CREATED, s3.EventType.OBJECT_REMOVED]) {
       knowledgeBucket.addEventNotification(
         event,
-        new s3n.SqsDestination(ingestionQueue),
+        new QueueDestination(ingestionQueue, knowledgeBucketName),
         { prefix: "documents/" }
       );
     }
@@ -384,7 +394,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
     const feedbackDlq = new sqs.Queue(this, "FeedbackDlq", {
       queueName: names.name("feedback-dlq"),
       retentionPeriod: cdk.Duration.days(14),
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      ...queueEncryption(dataKey),
       enforceSSL: true,
     });
     const feedbackQueue = new sqs.Queue(this, "FeedbackQueue", {
@@ -392,12 +402,12 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       // At least the feedback loop's 2-minute timeout, or a message is handed out twice
       visibilityTimeout: cdk.Duration.minutes(3),
       deadLetterQueue: { queue: feedbackDlq, maxReceiveCount: 3 },
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      ...queueEncryption(dataKey),
       enforceSSL: true,
     });
     feedbackBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,
-      new s3n.SqsDestination(feedbackQueue),
+      new QueueDestination(feedbackQueue, feedbackBucketName),
       { prefix: "corrections/" }
     );
     // CDK's Lambda that sets up both buckets' notifications takes no log group
@@ -419,7 +429,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "connectionId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
-      encryption: dynamodb.TableEncryption.AWS_MANAGED,
+      ...tableEncryption(dataKey),
     });
     acknowledge(wsConnectionsTable, {
       "AwsSolutions-DDB3": "Open WebSocket connections, kept for at most 24 hours; clients reconnect",
@@ -487,6 +497,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
 
     // ── Outputs ─────────────────────────────────────────────────────────────
     this.outputs = {
+      dataKey,
       knowledgeBucket,
       feedbackBucket,
       cacheTable,

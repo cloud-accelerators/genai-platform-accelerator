@@ -272,3 +272,41 @@ describe('template text is ASCII', () => {
     expect(found).toEqual([]);
   });
 });
+
+describe('kmsEncryptionKey create', () => {
+  const stacks = addAcceleratorStacks(createTestApp(), { ...mockConfig, kmsEncryptionKey: 'create' }, 'test', TEST_ENV);
+  // The KMS actions in the policies of the roles whose logical IDs contain `role`
+  const kmsActions = (stack: keyof typeof stacks, role: string): string[] =>
+    Object.values(Template.fromStack(stacks[stack]!).findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.Roles).includes(role))
+      .flatMap(p => p.Properties.PolicyDocument.Statement)
+      .flatMap((s: { Action: string | string[] }) => [s.Action].flat())
+      .filter(action => action.startsWith('kms:'));
+
+  it('lets the Lambdas use the key for the stores they read and write', () => {
+    expect(kmsActions('orchestration', 'IngestionFn')).toEqual(expect.arrayContaining(['kms:Decrypt']));
+    expect(kmsActions('orchestration', 'RuntimeRouter')).toEqual(expect.arrayContaining(['kms:Decrypt', 'kms:GenerateDataKey*']));
+  });
+
+  it('lets the review workflow save a correction to the encrypted feedback bucket', () => {
+    expect(kmsActions('orchestration', 'HitlStateMachine')).toEqual(expect.arrayContaining(['kms:GenerateDataKey*']));
+  });
+
+  it('lets the use cases stack write registry entries to the encrypted table', () => {
+    expect(kmsActions('useCases', 'AWS679f53fac002430cb0da5b7982bd2287')).toEqual(
+      expect.arrayContaining(['kms:Encrypt', 'kms:Decrypt']));
+  });
+});
+
+describe('kmsEncryptionKey aws-managed', () => {
+  it('gives no role KMS permissions for the stores', () => {
+    const stacks = addAcceleratorStacks(createTestApp(), mockConfig, 'test', TEST_ENV);
+    for (const [stack, role] of [['orchestration', 'HitlStateMachine'], ['orchestration', 'IngestionFn'],
+      ['useCases', 'AWS679f53fac002430cb0da5b7982bd2287']] as const) {
+      const actions = Object.values(Template.fromStack(stacks[stack]!).findResources('AWS::IAM::Policy'))
+        .filter(p => JSON.stringify(p.Properties.Roles).includes(role))
+        .flatMap(p => JSON.stringify(p.Properties.PolicyDocument).match(/kms:[A-Za-z*]+/g) ?? []);
+      expect({ role, actions }).toEqual({ role, actions: [] });
+    }
+  });
+});

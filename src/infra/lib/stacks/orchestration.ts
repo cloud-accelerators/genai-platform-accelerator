@@ -50,6 +50,7 @@ import {
   AGENT_DISPATCHER_SIGNER, callerAssertionKeyAlias, nameSignerRole, PIPELINE_EXECUTOR_SIGNER,
 } from "../caller-assertion";
 import { acknowledge } from "../nag";
+import { tableEncryption } from "../data-key";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -167,6 +168,7 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       partitionKey: { name: "requestId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: "ttl",
+      ...tableEncryption(fo.dataKey),
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
     acknowledge(asyncResultsTable, {
@@ -1491,6 +1493,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       logs: { destination: sfnHitlLogGroup, level: sfn.LogLevel.ERROR },
       tracingEnabled: true,
     });
+    // SaveCorrection writes to the feedback bucket, which with kmsEncryptionKey set needs its key
+    fo.feedbackBucket.encryptionKey?.grantEncrypt(hitlStateMachine);
     acknowledge(hitlStateMachine, {
       "AwsSolutions-SF1": "Logs errors only: logging every event would write users' questions and answers, " +
         "which pass through the state, to CloudWatch Logs",

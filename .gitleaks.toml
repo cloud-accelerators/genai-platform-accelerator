@@ -7,3 +7,8 @@ useDefault = true
 description = "Placeholders in curl examples, such as {AWS_ACCESS_KEY_ID}:{AWS_SECRET_ACCESS_KEY}"
 regexTarget = "match"
 regexes = ['''\{AWS_ACCESS_KEY_ID\}:\{AWS_SECRET_ACCESS_KEY\}''']
+
+[[allowlists]]
+description = "AWS documentation's example KMS key ID, used in tests and docs for kmsEncryptionKey"
+regexTarget = "secret"
+regexes = ['''^(mrk-)?1234abcd-?12ab-?34cd-?56ef-?1234567890ab$''']

@@ -56,9 +56,11 @@ def test_upload_list_ask_and_delete(deployment, api, test_use_cases):
     without_uploader = {k: v for k, v in ticket["headers"].items() if k.lower() != "x-amz-meta-uploaded-by"}
     assert without_uploader != ticket["headers"], ticket["headers"]
     assert _put(ticket["uploadUrl"], without_uploader, FACT) == 403
-    # The bucket refuses plain HTTP, even with a valid signature
+    # The bucket refuses plain HTTP, even with a valid signature: its policy with 403, or with
+    # kmsEncryptionKey set, S3 itself with 400, as uploads encrypted with a KMS key need HTTPS
     assert ticket["uploadUrl"].startswith("https://")
-    assert _put("http://" + ticket["uploadUrl"][len("https://"):], ticket["headers"], FACT) == 403
+    refused = {403} if deployment.config.get("kmsEncryptionKey", "aws-managed") == "aws-managed" else {400, 403}
+    assert _put("http://" + ticket["uploadUrl"][len("https://"):], ticket["headers"], FACT) in refused
     assert _put(ticket["uploadUrl"], ticket["headers"], FACT) == 200
 
     doc = _listed(api, name, ("COMPLETE", "FAILED"))
