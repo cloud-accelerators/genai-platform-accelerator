@@ -127,7 +127,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;55](#fr-55-reasoning-model-support) | Reasoning-model support | runtimes | — | Merged |
 | [FR&#8209;56](#fr-56-structured-judge-output) | Structured judge output | quality | — | Merged |
 | [FR&#8209;57](#fr-57-data-residency-controls) | Data residency controls | security | Medium | Partial |
-| [FR&#8209;58](#fr-58-customer-managed-kms-keys) | Customer-managed KMS keys | security | Medium | Not&nbsp;started |
+| [FR&#8209;58](#fr-58-customer-managed-kms-keys) | Customer-managed KMS keys | security | Medium | Partial |
 | [FR&#8209;59](#fr-59-review-outcomes-for-the-asker) | Review outcomes for the asker | runtimes | High | Partial |
 | [FR&#8209;60](#fr-60-slos-and-slis) | SLOs and SLIs | observability | Medium | Not&nbsp;started |
 | [FR&#8209;61](#fr-61-synthetic-canary) | Synthetic canary | observability | Medium | Not&nbsp;started |
@@ -1053,16 +1053,16 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-58 Customer-managed KMS keys
 
-**Priority:** Medium · **Status:** Not started · **Area:** security
+**Priority:** Medium · **Status:** Partial · **Area:** security
 
 **Description:** Must encrypt every store with a customer managed key when the deployment chooses one: a key the platform creates, or the organisation's own.
 
 **Acceptance criteria:**
 
-- [ ] A `kmsEncryptionKey` setting: `aws-managed` (the default) keeps the keys AWS manages for each service, `create` has the platform create one customer managed key, and a key ARN uses an existing one
+- [x] A `kmsEncryptionKey` setting: `aws-managed` (the default) keeps the keys AWS manages for each service, `create` has the platform create one customer managed key, and a key ARN uses an existing one
 - [ ] The chosen key encrypts every store, including the queues, log groups and Step Functions state, which can hold questions and answers
-- [ ] A key the platform creates rotates every year and is kept when its stack is deleted, like the data it encrypts; the teardown script schedules its deletion and prints how to cancel it
-- [ ] The teardown script never deletes a key passed in by ARN
+- [x] A key the platform creates rotates every year and is kept when its stack is deleted, like the data it encrypts; the teardown script schedules its deletion and prints how to cancel it
+- [x] The teardown script never deletes a key passed in by ARN
 - [ ] Synth warns when a production deployment keeps `aws-managed`
 
 **Why:** HIPAA, FedRAMP and some GDPR positions require the organisation to control the keys. A key the platform creates gives that control, with rotation, an audit trail of every use and the option to revoke access, without setting up a key in another account first. An organisation whose landing zone already provides keys passes its own, which stays with its security team.

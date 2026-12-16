@@ -385,3 +385,55 @@ class TestLogGroups:
     def test_lists_each_group_once(self, teardown):
         found = teardown.log_groups(["of67byn863"])
         assert len(found) == len(set(found))
+
+
+class TestDataKey:
+    """The KMS key the Foundation stack creates with kmsEncryptionKey "create"."""
+
+    KEY = "1234abcd-12ab-34cd-56ef-1234567890ab"
+
+    @pytest.fixture(autouse=True)
+    def kms(self, teardown):
+        teardown.kms = MagicMock()
+        teardown.kms.describe_key.return_value = {"KeyMetadata": {"KeyId": self.KEY, "KeyState": "Enabled"}}
+        teardown.kms.list_resource_tags.return_value = {
+            "Tags": [{"TagKey": "accelerator:created-by", "TagValue": "gen-ai-accelerator"}]}
+
+    def test_finds_the_key_the_stack_created(self, teardown):
+        teardown.config = {**CONFIG, "kmsEncryptionKey": "create"}
+        assert teardown.data_key_to_delete() == self.KEY
+        teardown.kms.describe_key.assert_called_once_with(KeyId="alias/gen-ai-accelerator-data")
+
+    @pytest.mark.parametrize("setting", [None, "aws-managed",
+                                         "arn:aws:kms:eu-west-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"])
+    def test_never_touches_a_key_it_did_not_create(self, teardown, setting):
+        teardown.config = {**CONFIG, "kmsEncryptionKey": setting} if setting else CONFIG
+        assert teardown.data_key_to_delete() is None
+        teardown.kms.describe_key.assert_not_called()
+
+    def test_leaves_a_key_without_the_platforms_tag(self, teardown):
+        teardown.config = {**CONFIG, "kmsEncryptionKey": "create"}
+        teardown.kms.list_resource_tags.return_value = {
+            "Tags": [{"TagKey": "accelerator:created-by", "TagValue": "another-app"}]}
+        assert teardown.data_key_to_delete() is None
+        assert "not the platform's tag" in teardown.left_behind[0]
+
+    def test_skips_a_key_already_scheduled_for_deletion(self, teardown):
+        teardown.config = {**CONFIG, "kmsEncryptionKey": "create"}
+        teardown.kms.describe_key.return_value = {"KeyMetadata": {"KeyId": self.KEY, "KeyState": "PendingDeletion"}}
+        assert teardown.data_key_to_delete() is None
+
+    def test_nothing_to_delete_when_the_alias_is_gone(self, teardown):
+        teardown.config = {**CONFIG, "kmsEncryptionKey": "create"}
+        teardown.kms.describe_key.side_effect = client_error("NotFoundException")
+        assert teardown.data_key_to_delete() is None
+
+    def test_schedules_deletion_after_30_days_and_says_how_to_cancel(self, teardown, capsys):
+        from datetime import datetime
+        teardown.kms.schedule_key_deletion.return_value = {"DeletionDate": datetime(2027, 1, 15)}
+        teardown.delete_data_key(self.KEY)
+        teardown.kms.delete_alias.assert_called_once_with(AliasName="alias/gen-ai-accelerator-data")
+        teardown.kms.schedule_key_deletion.assert_called_once_with(KeyId=self.KEY, PendingWindowInDays=30)
+        out = capsys.readouterr().out
+        assert "15 Jan 2027" in out
+        assert f"aws kms cancel-key-deletion --key-id {self.KEY}" in out

@@ -23,6 +23,10 @@ This script, in order:
      custom-resource Lambdas recreate after the stack deleted them
   7. deletes the security groups a stack deletion left behind, once nothing holds them
      (clean_up_network.py does only this, for example after a switch to "public")
+  8. with kmsEncryptionKey "create", schedules the deletion of the KMS key the
+     Foundation stack created and kept, once nothing it encrypts is left, and
+     deletes its alias. KMS waits 30 days before deleting it, and the script
+     prints how to cancel. A key given by ARN is never touched
 
 With serviceNetwork "vpc", a security group can't be deleted while AWS still
 holds network interfaces in it. The script deletes detached Lambda interfaces
@@ -33,8 +37,9 @@ there, the script leaves the group behind and prints the command that deletes
 it. The group's name is generated, so it doesn't block a new deploy.
 See docs/runbooks/teardown-failures.md.
 
-It doesn't touch the VPC, CDK bootstrap, Bedrock model access or the API
-Gateway CloudWatch Logs role; those belong to the account or Landing Zone.
+It doesn't touch the VPC, CDK bootstrap, Bedrock model access, the API
+Gateway CloudWatch Logs role or a KMS key given by ARN in kmsEncryptionKey;
+those belong to the account or Landing Zone.
 
 Resource names come from the config's appName, not the environment (for example
 ``genai-accelerator-metrics``), so this removes every deployment with that appName
@@ -53,7 +58,7 @@ from typing import Any
 import boto3
 from accelerator_config import ConfigError, load_config
 from botocore.exceptions import ClientError, WaiterError
-from resource_names import KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
+from resource_names import DATA_KEY_TAG, KEPT_BUCKET_KINDS, KEPT_TABLE_KINDS, ResourceNames
 
 STACKS = ["UseCases", "Observability", "Orchestration", "Knowledge", "ExampleFrontends", "Security", "ExampleTools",
           "Foundation"]
@@ -67,6 +72,10 @@ GENERATED_NAME_STACK_CHARS = 25
 PERMISSION_CONFLICT = "concurrent update operation"
 PERMISSION_CONFLICT_RETRIES = 3
 PERMISSION_CONFLICT_PAUSE_SECONDS = 30
+
+# How long KMS waits before deleting the data key, the longest it allows, so a
+# key scheduled by mistake can be recovered
+KEY_DELETION_WAIT_DAYS = 30
 
 
 class Teardown:
@@ -88,6 +97,7 @@ class Teardown:
         self.bedrock_agent = session.client("bedrock-agent")
         self.ec2 = session.client("ec2")
         self.sfn = session.client("stepfunctions")
+        self.kms = session.client("kms")
         self.left_behind: list[str] = []   # what this run couldn't delete, and why
 
     # ── Discovery ────────────────────────────────────────────────────────────
@@ -111,6 +121,50 @@ class Teardown:
         except ClientError:
             return None
         return next((o["OutputValue"] for o in outputs if o["OutputKey"] == key), None)
+
+    def data_key_to_delete(self) -> str | None:
+        """The ID of the KMS key the Foundation stack created and kept, or None.
+
+        Only with kmsEncryptionKey "create", and only a key that carries the
+        platform's tag for this appName: a key given by ARN, or any other key
+        that has the alias, is never deleted. None once it's scheduled for deletion.
+        """
+        if self.config.get("kmsEncryptionKey") != "create":
+            return None
+        try:
+            key = self.kms.describe_key(KeyId=self.names.data_key_alias)["KeyMetadata"]
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] == "NotFoundException":
+                return None
+            raise
+        if key["KeyState"] == "PendingDeletion":
+            return None
+        tags = self.kms.list_resource_tags(KeyId=key["KeyId"]).get("Tags", [])
+        if not any(t["TagKey"] == DATA_KEY_TAG and t["TagValue"] == self.names.prefix for t in tags):
+            self.left_behind.append(f"KMS key {key['KeyId']} ({self.names.data_key_alias}), which has the "
+                                    "alias but not the platform's tag, so it wasn't created by this deployment")
+            return None
+        return str(key["KeyId"])
+
+    def data_key_summary(self, key_id: str | None) -> str:
+        """What happens to the deployment's KMS key, for the list of what exists."""
+        setting = self.config.get("kmsEncryptionKey", "aws-managed")
+        if setting == "aws-managed":
+            return "none (kmsEncryptionKey is aws-managed)"
+        if setting != "create":
+            return "kept (kmsEncryptionKey is an existing key, which the deployment doesn't own)"
+        if not key_id:
+            return "none"
+        return f"{key_id} ({self.names.data_key_alias}), scheduled for deletion last, after a {KEY_DELETION_WAIT_DAYS}-day wait"
+
+    def delete_data_key(self, key_id: str) -> None:
+        """Delete the data key's alias and schedule the key's deletion, saying how to cancel it."""
+        self.kms.delete_alias(AliasName=self.names.data_key_alias)
+        deletion = self.kms.schedule_key_deletion(KeyId=key_id, PendingWindowInDays=KEY_DELETION_WAIT_DAYS)
+        print(f"  scheduled KMS key {key_id} for deletion on {deletion['DeletionDate']:%d %b %Y} and deleted its alias")
+        print("  To keep the key, before then run:")
+        print(f"    aws kms cancel-key-deletion --key-id {key_id} --region {self.region}")
+        print(f"    aws kms enable-key --key-id {key_id} --region {self.region}")
 
     def user_pool_to_delete(self) -> str | None:
         """The stack-created user pool's ID; None if config uses an existing pool."""
@@ -489,6 +543,7 @@ class Teardown:
         executions = self.running_executions()
         groups = self.lambda_security_groups()
         agentcore_groups = self.agentcore_security_groups()
+        data_key = self.data_key_to_delete()
 
         print(f"\nAccount {self.account}, Region {self.region}, environment '{self.env}':")
         print(f"  running executions: {len(executions)} (stopped first, including answers waiting for review)")
@@ -512,6 +567,7 @@ class Teardown:
         else:
             print(f"  Cognito user pool: {pool_id or 'none'}")
         print(f"  log groups now:    {len(log_groups)} (more may be left once the stacks are gone)")
+        print(f"  KMS key:           {self.data_key_summary(data_key)}")
 
         if self.dry_run:
             print("\nDry run: nothing deleted. Run again with --delete to delete all of the above.")
@@ -544,9 +600,14 @@ class Teardown:
             self.logs.delete_log_group(logGroupName=name)
             print(f"  deleted log group {name}")
         self.delete_leftover_security_groups()
+        if data_key:
+            self.delete_data_key(data_key)
 
-        print("\nDone. Kept on purpose: the VPC, CDK bootstrap, Bedrock model access and the API Gateway "
-              "CloudWatch Logs role. Redeploy with the steps in docs/getting-started.md.")
+        kept = ["the VPC", "CDK bootstrap", "Bedrock model access", "the API Gateway CloudWatch Logs role"]
+        if self.config.get("kmsEncryptionKey") not in (None, "aws-managed", "create"):
+            kept.append("your KMS key")
+        print(f"\nDone. Kept on purpose: {', '.join(kept[:-1])} and {kept[-1]}. "
+              "Redeploy with the steps in docs/getting-started.md.")
         for item in self.left_behind:
             print(f"\nLeft behind: {item}. See docs/runbooks/teardown-failures.md.")
 

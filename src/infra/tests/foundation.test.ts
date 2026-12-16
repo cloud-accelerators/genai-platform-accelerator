@@ -597,4 +597,77 @@ describe('AcceleratorFoundationStack', () => {
       both.resourceCountIs('AWS::Bedrock::DataSource', 1);
     });
   });
+
+  describe('kmsEncryptionKey', () => {
+    const keyArn = `arn:aws:kms:${REGION}:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab`;
+
+    it('creates no key by default, and the stores use the keys AWS manages', () => {
+      template.resourceCountIs('AWS::KMS::Key', 0);
+      template.hasResourceProperties('AWS::S3::Bucket', {
+        BucketEncryption: { ServerSideEncryptionConfiguration: [
+          { ServerSideEncryptionByDefault: { SSEAlgorithm: 'AES256' } }] },
+      });
+      template.hasResourceProperties('AWS::SQS::Queue', { SqsManagedSseEnabled: true });
+      template.hasResourceProperties('AWS::DynamoDB::Table', { SSESpecification: { SSEEnabled: true } });
+    });
+
+    describe('create', () => {
+      let created: Template;
+      beforeAll(() => {
+        created = buildStack({ ...mockConfig, kmsEncryptionKey: 'create' });
+      });
+
+      it('creates one key, rotated yearly, kept with its alias when the stack is deleted, and tagged', () => {
+        created.resourceCountIs('AWS::KMS::Key', 1);
+        created.hasResource('AWS::KMS::Key', {
+          Properties: Match.objectLike({
+            EnableKeyRotation: true,
+            Tags: Match.arrayWith([{ Key: 'accelerator:created-by', Value: mockConfig.appName ?? 'genai-accelerator' }]),
+          }),
+          DeletionPolicy: 'Retain',
+          UpdateReplacePolicy: 'Retain',
+        });
+        created.hasResource('AWS::KMS::Alias', {
+          Properties: { AliasName: `alias/${mockConfig.appName ?? 'genai-accelerator'}-data`, TargetKeyId: Match.anyValue() },
+          DeletionPolicy: 'Retain',
+        });
+      });
+
+      it('encrypts every bucket, table and queue with it', () => {
+        const keyArnRef = { 'Fn::GetAtt': [Match.stringLikeRegexp('^DataKey'), 'Arn'] };
+        for (const bucket of Object.values(created.findResources('AWS::S3::Bucket'))) {
+          expect(bucket.Properties.BucketEncryption.ServerSideEncryptionConfiguration[0]).toEqual({
+            BucketKeyEnabled: true,
+            ServerSideEncryptionByDefault: { SSEAlgorithm: 'aws:kms', KMSMasterKeyID: expect.anything() },
+          });
+        }
+        const tables = Object.values(created.findResources('AWS::DynamoDB::Table'));
+        expect(tables.length).toBeGreaterThan(0);
+        for (const table of tables) {
+          expect(table.Properties.SSESpecification).toEqual({
+            SSEEnabled: true, SSEType: 'KMS', KMSMasterKeyId: expect.anything() });
+        }
+        created.allResourcesProperties('AWS::SQS::Queue', { KmsMasterKeyId: keyArnRef });
+      });
+
+      it('lets S3 send events to the encrypted queues', () => {
+        created.hasResourceProperties('AWS::KMS::Key', {
+          KeyPolicy: { Statement: Match.arrayWith([Match.objectLike({
+            Principal: { Service: 's3.amazonaws.com' },
+            Action: ['kms:GenerateDataKey*', 'kms:Decrypt'],
+          })]) },
+        });
+      });
+    });
+
+    it('uses an existing key by its ARN without creating one', () => {
+      const existing = buildStack({ ...mockConfig, kmsEncryptionKey: keyArn });
+      existing.resourceCountIs('AWS::KMS::Key', 0);
+      existing.resourceCountIs('AWS::KMS::Alias', 0);
+      existing.allResourcesProperties('AWS::SQS::Queue', { KmsMasterKeyId: keyArn });
+      for (const table of Object.values(existing.findResources('AWS::DynamoDB::Table'))) {
+        expect(table.Properties.SSESpecification.KMSMasterKeyId).toBe(keyArn);
+      }
+    });
+  });
 });

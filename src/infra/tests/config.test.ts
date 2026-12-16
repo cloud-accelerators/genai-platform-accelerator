@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkModelGeography, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkModelGeography, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, kmsEncryptionKey, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
@@ -79,6 +79,38 @@ describe('logRetentionDays', () => {
   it.each([0, 100, -1, 9999, '90', null])('refuses %j', (value) => {
     expect(() => logRetentionDays({ logRetentionDays: value as unknown as number }))
       .toThrow(/logRetentionDays must be one of 1, 3, 5, 7, 14, 30, 60, 90, .*3653\. Got/);
+  });
+});
+
+describe('kmsEncryptionKey', () => {
+  const region = 'eu-west-1';
+  const keyArn = 'arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab';
+
+  it('is aws-managed unless set', () => {
+    expect(kmsEncryptionKey({ region })).toEqual({ kind: 'aws-managed' });
+    expect(kmsEncryptionKey({ region, kmsEncryptionKey: 'aws-managed' })).toEqual({ kind: 'aws-managed' });
+  });
+
+  it('creates a key, or uses an existing one in the Region, from another account too', () => {
+    expect(kmsEncryptionKey({ region, kmsEncryptionKey: 'create' })).toEqual({ kind: 'create' });
+    expect(kmsEncryptionKey({ region, kmsEncryptionKey: keyArn })).toEqual({ kind: 'existing', keyArn });
+    const multiRegion = 'arn:aws:kms:eu-west-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab';
+    expect(kmsEncryptionKey({ region, kmsEncryptionKey: multiRegion })).toEqual({ kind: 'existing', keyArn: multiRegion });
+  });
+
+  it.each(['managed', 'Create', '', 'alias/my-key', '1234abcd-12ab-34cd-56ef-1234567890ab', true, 1])('refuses %j', (value) => {
+    expect(() => kmsEncryptionKey({ region, kmsEncryptionKey: value as unknown as string }))
+      .toThrow(/kmsEncryptionKey must be "aws-managed", "create" or the ARN of a KMS key/);
+  });
+
+  it("refuses an alias's ARN, which some services don't accept", () => {
+    expect(() => kmsEncryptionKey({ region, kmsEncryptionKey: 'arn:aws:kms:eu-west-1:111122223333:alias/data' }))
+      .toThrow(/a key's ARN, not an alias's/);
+  });
+
+  it('refuses a key in another Region', () => {
+    expect(() => kmsEncryptionKey({ region, kmsEncryptionKey: keyArn.replace('eu-west-1', 'eu-west-2') }))
+      .toThrow(/a key in the deployment's Region, eu-west-1.*Got a key in eu-west-2/);
   });
 });
 

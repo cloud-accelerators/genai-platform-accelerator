@@ -19,6 +19,9 @@ KEPT_TABLE_KINDS = [
 ]
 # The S3 buckets the Foundation stack keeps when it's deleted
 KEPT_BUCKET_KINDS = ["knowledge", "feedback"]
+# The tag on the KMS key the Foundation stack creates with kmsEncryptionKey "create",
+# whose value is the appName; DATA_KEY_TAG in src/infra/lib/data-key.ts
+DATA_KEY_TAG = "accelerator:created-by"
 
 
 def resource_prefix(config: dict) -> str:
@@ -126,6 +129,11 @@ class ResourceNames:
         deleted, so this tag is how to find one left behind.
         """
         return f"{self.prefix}-agentcore-sg"
+
+    @property
+    def data_key_alias(self) -> str:
+        """The alias of the KMS key the Foundation stack creates with kmsEncryptionKey "create"."""
+        return f"alias/{self.prefix}-data"
 
     @property
     def user_pool(self) -> str:

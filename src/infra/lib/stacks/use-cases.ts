@@ -18,6 +18,7 @@ import {
   SeedDocuments,
 } from "../constructs";
 import { resourceNames } from "../names";
+import { tableEncryption } from "../data-key";
 
 /** The sample documents the examples answer from, relative to `src/infra`. */
 const SAMPLE_DOCUMENTS = "../../docs/examples/sample-documents";
@@ -491,7 +492,7 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         timeToLiveAttribute: "ttl",
         billingMode:  dynamodb.BillingMode.PAY_PER_REQUEST,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-        encryption:   dynamodb.TableEncryption.AWS_MANAGED,
+        ...tableEncryption(fo.dataKey),
         removalPolicy: cdk.RemovalPolicy.DESTROY,
       });
       const travellers = exampleTable("AirlineTravellers", "example-airline-travellers", "travellerId");
