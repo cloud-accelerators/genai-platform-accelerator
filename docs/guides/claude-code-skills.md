@@ -2,9 +2,27 @@
 
 The repository includes thirteen [Claude Code](https://code.claude.com/docs/en/overview) skills for common tasks: adding a config field, a Lambda, a runtime or a use case, explaining how part of the platform works, working out which tests a change needs, debugging a request, deploying, replacing a retiring model, and more. Each one is a set of instructions in `.claude/skills/<name>/SKILL.md` that Claude Code follows when you run it, so you don't have to explain the codebase each time.
 
-Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says how to run a skill, what each one needs from you and what it does.
+Claude Code is optional: nothing in the platform depends on it, and every task the skills help with can be done by hand with the guides and runbooks. This page says what each skill does, how to run one and what each needs from you.
 
 ---
+
+## The skills
+
+| Skill | What it does |
+|---|---|
+| `/add-config-field` | Adds or changes a config field, with its checks, tests, example config and docs |
+| `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
+| `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing four |
+| `/add-use-case` | Asks what the use case is for, recommends a runtime and builds the registry JSON, `curl` and S3 upload commands |
+| `/debug-request` | Traces a `requestId` through logs, DynamoDB and X-Ray |
+| `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
+| `/explain` | Explains a file, concept or request flow |
+| `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
+| `/test-plan` | Works out which unit and system tests a change needs, with the commands and a rough cost |
+| `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
+| `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
+| `/update-model` | Replaces a default model, such as one Bedrock is retiring, or adds, removes or replaces an allowed model or a prompt router's model, in the config, registry, fallbacks and docs |
+| `/write-test` | Writes unit tests for a Lambda handler |
 
 ## Running a skill
 

@@ -142,7 +142,7 @@ genai-platform-accelerator/
 
 Using Claude Code is optional: nothing in the platform depends on it. If you do use it, `CLAUDE.md` gives it the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common tasks, such as adding a config field, deploying or tracing a failed request, without you explaining the codebase each time.
 
-[Claude Code skills](docs/guides/claude-code-skills.md) lists every skill, with what it needs, what it costs and how to run it.
+[Claude Code skills](docs/guides/claude-code-skills.md) says what each skill does, how to run it, what it needs and what it costs.
 
 ---
 
