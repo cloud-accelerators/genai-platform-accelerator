@@ -1055,13 +1055,17 @@ This document sets what's needed and how important it is, not the order the work
 
 **Priority:** Medium · **Status:** Not started · **Area:** security
 
-**Description:** Must encrypt every store with the organisation's own key when one is configured.
+**Description:** Must encrypt every store with a customer managed key when the deployment chooses one: a key the platform creates, or the organisation's own.
 
 **Acceptance criteria:**
 
-- [ ] A `kmsKeyArn` option, applied to every store
+- [ ] A `kmsEncryptionKey` setting: `aws-managed` (the default) keeps the keys AWS manages for each service, `create` has the platform create one customer managed key, and a key ARN uses an existing one
+- [ ] The chosen key encrypts every store, including the queues, log groups and Step Functions state, which can hold questions and answers
+- [ ] A key the platform creates rotates every year and is kept when its stack is deleted, like the data it encrypts; the teardown script schedules its deletion and prints how to cancel it
+- [ ] The teardown script never deletes a key passed in by ARN
+- [ ] Synth warns when a production deployment keeps `aws-managed`
 
-**Why:** HIPAA, FedRAMP and some GDPR positions require the organisation to control the keys.
+**Why:** HIPAA, FedRAMP and some GDPR positions require the organisation to control the keys. A key the platform creates gives that control, with rotation, an audit trail of every use and the option to revoke access, without setting up a key in another account first. An organisation whose landing zone already provides keys passes its own, which stays with its security team.
 
 ### FR-59 Review outcomes for the asker
 
