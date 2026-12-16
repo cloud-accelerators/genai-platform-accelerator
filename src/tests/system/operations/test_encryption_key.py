@@ -41,7 +41,7 @@ def test_the_buckets_use_the_key(deployment, key_arn):
     for kind in ("knowledge", "feedback"):
         rule = s3.get_bucket_encryption(Bucket=deployment.names.bucket(kind))[
             "ServerSideEncryptionConfiguration"]["Rules"][0]
-        assert rule["ServerSideEncryptionByDefault"] == {"SSEAlgorithm": "aws:kms", "KMSMasterKeyID": key_arn}, kind
+        assert rule["ApplyServerSideEncryptionByDefault"] == {"SSEAlgorithm": "aws:kms", "KMSMasterKeyID": key_arn}, kind
         assert rule["BucketKeyEnabled"], kind
 
 
