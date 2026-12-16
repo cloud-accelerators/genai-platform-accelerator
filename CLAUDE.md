@@ -188,7 +188,7 @@ POST /query?useCaseId=policy-assistant
 - If you add a new option to an enum config field (`authMode`, `networkMode`, `serviceNetwork`, `vectorStoreBackend`), update its guide's comparison tables: `docs/guides/sign-in-and-access.md`, `docs/guides/choosing-a-network.md` or `docs/guides/choosing-a-vector-store.md`. `docs/configuration.md` keeps each field's row and a short summary; choosing between options and setting them up belongs in the guides
 - If you add an ADR, add its row (status, date, summary) to the ADR index `docs/architecture/adr/README.md`, and update the ADR range in `docs/project-structure.md` and in this file's directory map
 - Never leave a config field undocumented — `docs/configuration.md` is the single source of truth for deployers
-- Write dates in docs as `dd-mm-yyyy` (UK format); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
+- Write dates in docs as `dd MMM yyyy` (e.g. 07 Nov 2026); leave dates in code, config and API examples, and in the generated `CHANGELOG.md`, as they are (see "Dates" in `CONTRIBUTING.md`)
 - Never hard-code a stack, resource, environment, account or Region name in docs: commands use `${STACK}<Kind>-${ENV}`, `${APP}-<kind>`, `${REGION}` and `${ACCOUNT}`, set by `accelerator_config.py --shell`, with that setup before a doc's or section's first command; prose writes `<appName>-<kind>` or "the <Kind> stack" (see "Names" in `CONTRIBUTING.md`)
 
 ## Environment config (src/infra/config/env.<env>.json)

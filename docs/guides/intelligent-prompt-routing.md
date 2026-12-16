@@ -28,7 +28,7 @@ Synth refuses a router in the deployment's model settings, and the registry refu
 
 ## Check model and Region support first
 
-Prompt routing only works with the models AWS lists as supported, in some Regions, and that list moves more slowly than new model releases. **As of 23-11-2026:**
+Prompt routing only works with the models AWS lists as supported, in some Regions, and that list moves more slowly than new model releases. **As of 23 Nov 2026:**
 
 - **No current Claude model supports prompt routing.** Bedrock refuses a router of Claude Haiku 4.5 and Sonnet 4.6 ("Routing is not supported for the specified model identifier"). AWS's ready-made Anthropic router still uses Claude 3 Haiku and 3.5 Sonnet, which are old models.
 - **In eu-west-1 the supported pair still available is Amazon Nova Lite + Nova Pro** (`eu.amazon.nova-lite-v1:0`, `eu.amazon.nova-pro-v1:0`). No Nova 2 router is offered yet.
@@ -44,7 +44,7 @@ Prompt routing is optimised for English prompts only.
 
 ## What it costs
 
-Each routed request costs **$1.00 per 1,000 requests** on top of the tokens of whichever model answered (Amazon Bedrock pricing page, Intelligent Prompt Routing section, checked 23-11-2026; confirm it there, as prices change). Creating and keeping a router costs nothing as far as AWS's pages say. At about $0.001 a question, routing pays for itself when it moves enough questions from the stronger model to the cheaper one; see [Running costs](../running-costs.md).
+Each routed request costs **$1.00 per 1,000 requests** on top of the tokens of whichever model answered (Amazon Bedrock pricing page, Intelligent Prompt Routing section, checked 23 Nov 2026; confirm it there, as prices change). Creating and keeping a router costs nothing as far as AWS's pages say. At about $0.001 a question, routing pays for itself when it moves enough questions from the stronger model to the cheaper one; see [Running costs](../running-costs.md).
 
 ---
 

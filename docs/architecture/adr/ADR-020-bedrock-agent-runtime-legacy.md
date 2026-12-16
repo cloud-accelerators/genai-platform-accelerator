@@ -1,13 +1,13 @@
 # ADR-020: Remove the bedrock-agent Runtime
 
-**Date:** 04-11-2026  
-**Status:** Accepted, amended 04-11-2026 (runtime removed)  
+**Date:** 04 Nov 2026  
+**Status:** Accepted, amended 04 Nov 2026 (runtime removed)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-41 in the [requirements](../../requirements.md)
 
 ---
 
-## Amendment (04-11-2026)
+## Amendment (04 Nov 2026)
 
 This ADR first kept `bedrock-agent` as a legacy runtime, behind an opt-in IT Service Desk example. Later the same day, after the UseCases stack test passed with the three other runtimes, the decision changed to removing it (alternative A, originally rejected). Keeping it had a cost the first version underrated: code, IAM, tests and docs for a runtime that can't be deployed or tested in the accounts the Accelerator targets. The reason for keeping it didn't hold either: the Accelerator hasn't been released, so no deployment has `bedrock-agent` use cases to break.
 
@@ -25,7 +25,7 @@ Amazon Bedrock Agents is now Amazon Bedrock Agents Classic, and since 30 July 20
 - There's no end-of-life date.
 - Bedrock Knowledge Bases aren't affected.
 
-Deploying the UseCases stack to dev on 04-11-2026 failed for this reason. The account had never used Bedrock Agents, so `CreateAgent` returned `AccessDenied` with "Bedrock Agents is in Maintenance Mode. New agent creation is not available for accounts without prior service usage", and the whole stack rolled back. Most deployments of the Accelerator will be in new accounts like this one.
+Deploying the UseCases stack to dev on 04 Nov 2026 failed for this reason. The account had never used Bedrock Agents, so `CreateAgent` returned `AccessDenied` with "Bedrock Agents is in Maintenance Mode. New agent creation is not available for accounts without prior service usage", and the whole stack rolled back. Most deployments of the Accelerator will be in new accounts like this one.
 
 ---
 

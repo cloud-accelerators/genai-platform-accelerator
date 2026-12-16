@@ -1,11 +1,11 @@
 # ADR-016: Bedrock Intelligent Prompt Routing
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-24 in the [requirements](../../requirements.md)
 
-> **Superseded in part.** The original decision below (a router ARN as `bedrockModelId`, the routed model read from a response header, the `PromptRoutingResolved` metric) no longer holds. Routers are now defined in `promptRouters` and chosen per `simple-rag` use case, the routed model comes from the Converse trace, and `PromptRouterCalls` replaces the metric: see the updates of 21-11-2026 and 23-11-2026 at the end.
+> **Superseded in part.** The original decision below (a router ARN as `bedrockModelId`, the routed model read from a response header, the `PromptRoutingResolved` metric) no longer holds. Routers are now defined in `promptRouters` and chosen per `simple-rag` use case, the routed model comes from the Converse trace, and `PromptRouterCalls` replaces the metric: see the updates of 21 Nov 2026 and 23 Nov 2026 at the end.
 
 ---
 
@@ -25,7 +25,7 @@ The question was whether to support routing profiles as a valid `bedrockModelId`
 
 2. **Routing observability** — when the header differs from the requested `model_id`, a `prompt_routing_resolved` log event and a `PromptRoutingResolved` CloudWatch metric are emitted. This makes routing activity visible without requiring a separate instrumentation layer.
 
-**Narrowed 21-11-2026:** a router is now only ever the `modelId` of a `simple-rag` use case, never `bedrockModelId`. See [the update below](#update-21-11-2026-routers-defined-in-configuration).
+**Narrowed 21 Nov 2026:** a router is now only ever the `modelId` of a `simple-rag` use case, never `bedrockModelId`. See [the update below](#update-21 Nov 2026-routers-defined-in-configuration).
 
 ---
 
@@ -33,7 +33,7 @@ The question was whether to support routing profiles as a valid `bedrockModelId`
 
 ADR-010 defines a circuit breaker: when a model's same-day failure count exceeds `modelFailoverThreshold`, all requests are redirected to `fallbackModelId`. This counter is keyed on the model ID that failed.
 
-**Update (18-11-2026):** ADR-010's amendment counts failures over the last 15 minutes instead of the day, for every model a request uses. Failures are still keyed on the router ARN, so what follows still holds.
+**Update (18 Nov 2026):** ADR-010's amendment counts failures over the last 15 minutes instead of the day, for every model a request uses. Failures are still keyed on the router ARN, so what follows still holds.
 
 When `bedrockModelId` is a routing profile ARN:
 
@@ -77,19 +77,19 @@ Rejected. If the routing profile ARN is broken or unavailable, keying the counte
 
 ## Consequences
 
-- Deployers can set `bedrockModelId` to a routing profile (prompt router) ARN (e.g. `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`) and the platform routes transparently. (Withdrawn 21-11-2026: routers are chosen per `simple-rag` use case only.)
+- Deployers can set `bedrockModelId` to a routing profile (prompt router) ARN (e.g. `arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example`) and the platform routes transparently. (Withdrawn 21 Nov 2026: routers are chosen per `simple-rag` use case only.)
 - `fallbackModelId` must always be a direct foundation model ID when using a routing profile as `bedrockModelId`.
 - `modelUsed` in API responses now reflects the model Bedrock actually ran, which may differ from `bedrockModelId` when routing is active.
 - Audit log entries and token cost attribution reflect the resolved model, giving accurate per-model cost visibility.
 - The `PromptRoutingResolved` CloudWatch metric allows operators to observe how often routing selects a model other than the default.
 
-### Update 30-09-2026: model support
+### Update 30 Sep 2026: model support
 
 AWS's list of models supported by prompt routing has not kept up with new releases. Every Claude model on it has since been retired, and the model cards for Claude Haiku 4.5, Sonnet 4.6 and Sonnet 5.5 list prompt routing as not supported — so the Accelerator's default models can't be used in a router. In eu-west-1 the only supported pair still available is Amazon Nova Lite + Nova Pro, through their EU inference profiles. The decision above still stands: routing remains an opt-in config value, and the guide now shows the Nova pair and says to check model support first. IAM for routers (`prompt-router/*`, `default-prompt-router/*`) was added to `bedrockModelResources()` at the same time.
 
 ### Model family constraint
 
-All models in a routing profile must be from the same model family. Bedrock rejects cross-family profiles (e.g. Claude + Llama) at the CloudFormation resource creation level — the CDK deploy fails before any runtime is involved. The Accelerator adds no additional validation; the deploy-time failure is the correct enforcement point. (The 21-11-2026 update below adds a synth check for routers defined in configuration.)
+All models in a routing profile must be from the same model family. Bedrock rejects cross-family profiles (e.g. Claude + Llama) at the CloudFormation resource creation level — the CDK deploy fails before any runtime is involved. The Accelerator adds no additional validation; the deploy-time failure is the correct enforcement point. (The 21 Nov 2026 update below adds a synth check for routers defined in configuration.)
 
 ### Runtime scope
 
@@ -104,9 +104,9 @@ Routing applies only to runtimes that invoke Bedrock through `invoke_model` / `i
 
 The `bedrock-agent` runtime that was in this table was removed ([ADR-020](ADR-020-bedrock-agent-runtime-legacy.md)).
 
-### Update 21-11-2026: routers defined in configuration
+### Update 21 Nov 2026: routers defined in configuration
 
-**Status of this update:** built 23-11-2026; see the update below for what dev showed and what changed from this plan.
+**Status of this update:** built 23 Nov 2026; see the update below for what dev showed and what changed from this plan.
 
 Setting a router today means building it by hand (CDK or the console) and pasting its ARN in as a model. Nothing stops a router being chosen for a runtime that ignores it, as a fallback model or as the judge, and an operator can't take it out of use quickly. The decisions below make a router something a deployment switches on deliberately and administrators choose per use case.
 
@@ -177,7 +177,7 @@ Routers are created in the Foundation stack, with the other shared resources.
 
 ---
 
-### Update 23-11-2026: what dev showed, and what was built
+### Update 23 Nov 2026: what dev showed, and what was built
 
 The five questions above were checked in eu-west-1 with the CLI, against AWS's Nova router and short-lived test routers:
 
@@ -192,7 +192,7 @@ Also found:
 - **`responseQualityDifference` is a percentage**, 0–100 in steps of 5: Bedrock refuses 0.5 ("must be a value multiple of 5") and 105. The decisions above said 0–1, and are corrected.
 - **Bedrock refuses a pair from different providers** ("is from a different provider than the other models"), and **refuses Claude Haiku 4.5 with Sonnet 4.6** ("Routing is not supported for the specified model identifier"). In eu-west-1 the usable pair is Nova Lite and Nova Pro v1, through their EU profiles; prompt routing isn't offered in eu-west-2 at all.
 - **A router's models are inference-profile ARNs** in Bedrock's answers, which the daily model check didn't follow (it assumed foundation-model ARNs), and it didn't check the router's default model. Both are fixed.
-- **Price:** $1.00 per 1,000 routed requests on top of the model's tokens, per the Bedrock pricing page (Intelligent Prompt Routing), checked 23-11-2026. Nothing says creating or keeping a router costs anything.
+- **Price:** $1.00 per 1,000 routed requests on top of the model's tokens, per the Bedrock pricing page (Intelligent Prompt Routing), checked 23 Nov 2026. Nothing says creating or keeping a router costs anything.
 
 What was built differs from the plan in these ways:
 

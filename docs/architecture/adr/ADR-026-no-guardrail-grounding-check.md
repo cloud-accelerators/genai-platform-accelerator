@@ -1,6 +1,6 @@
 # ADR-026: No Guardrail Grounding Check
 
-**Date:** 01-12-2026  
+**Date:** 01 Dec 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-19 in the [requirements](../../requirements.md)

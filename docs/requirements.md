@@ -798,7 +798,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] A prompt router is followed to both of its models and its default model, each through its inference profile, and is also reminded about 270 days before end of life, naming the use cases on it
 - [ ] **(Low)** The embedding model of an existing Knowledge Base (`bedrockKnowledgeBaseId`) is checked too
 
-**Why:** A retired model makes every call fail: Claude 3 Haiku's end of life on 10-09-2026 broke the default judge, despite 6 months' notice that nobody saw.
+**Why:** A retired model makes every call fail: Claude 3 Haiku's end of life on 10 Sep 2026 broke the default judge, despite 6 months' notice that nobody saw.
 
 ### FR-38 Build the Strands container in CDK
 

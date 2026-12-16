@@ -1,6 +1,6 @@
 # ADR-019: Bedrock Knowledge Bases as a Managed, Per-Use-Case Retrieval Backend
 
-**Date:** 03-11-2026  
+**Date:** 03 Nov 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-11 and FR-12 in the [requirements](../../requirements.md)
@@ -61,4 +61,4 @@ Not done. It needs a vector index inside the collection, a network policy that l
 - Judge grounding against the shared Knowledge Base (`judgeGroundingSource: "bedrock-kb"` with `judgeKnowledgeBaseId` set to it) must be scoped the same way. The judge filters on the use case's `knowledgeIndexName`, and for use cases it can't scope (not on the Knowledge Base, or nothing found) it falls back to the chunks retrieval found, logging and counting the fallback. Searching unfiltered would check answers against other use cases' documents; filtering with no fallback would send every answer of a use case on another backend to human review. Added after this decision as FR-16; see [Judge grounding source](../../configuration.md#judge-grounding-source).
 - Teardown leaves the stack's own index to CloudFormation and deletes only the indexes ingestion created.
 
-Built in #49, #52, #53 and #54, and tested side by side with an S3 Vectors use case in dev on 03-11-2026.
+Built in #49, #52, #53 and #54, and tested side by side with an S3 Vectors use case in dev on 03 Nov 2026.

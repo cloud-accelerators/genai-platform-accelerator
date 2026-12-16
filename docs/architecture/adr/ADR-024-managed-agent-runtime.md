@@ -1,6 +1,6 @@
 # ADR-024: Managed-Agent Runtime on AgentCore Harness
 
-**Date:** 19-11-2026  
+**Date:** 19 Nov 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-41 in the [requirements](../../requirements.md)
@@ -13,7 +13,7 @@
 
 Amazon Bedrock AgentCore Harness runs an agent loop that AWS manages. A harness holds a model, a system prompt, tools and limits, and runs each session in its own microVM on a hidden AgentCore runtime. `InvokeHarness` streams the answer back. Tools can be AgentCore Gateway targets, remote MCP servers, AWS-hosted browser and code interpreter, or *inline functions*, which the caller runs itself. CloudFormation has `AWS::BedrockAgentCore::Harness`, and CDK 2.275 has `CfnHarness`.
 
-### What a spike on dev showed (19-11-2026)
+### What a spike on dev showed (19 Nov 2026)
 
 A throwaway harness on dev (eu-west-2), public and then in the VPC's private subnets:
 
@@ -71,7 +71,7 @@ Every call sets `allowedTools` explicitly: `@search_documents` plus the use case
 A use case names its other tools in `allowedTools`, as for the shared Strands container:
 
 - `gateway:<target>`: a target of the deployment's AgentCore Gateway. The Gateway is passed as one `agentcore_gateway` tool named `gateway`, with IAM outbound auth, and each target becomes `@gateway/<target>___*` in `allowedTools`. `["*"]` becomes `@gateway`, every tool on the Gateway
-- `mcp:<server>`: not supported at first. The Strands container's MCP servers are container settings with secrets in headers, and passing those on every call isn't designed yet. **Update (24&#8209;11&#8209;2026):** decided, see [MCP servers through the Gateway](#mcp-servers-through-the-gateway).
+- `mcp:<server>`: not supported at first. The Strands container's MCP servers are container settings with secrets in headers, and passing those on every call isn't designed yet. **Update (24&nbsp;Nov&nbsp;2026):** decided, see [MCP servers through the Gateway](#mcp-servers-through-the-gateway).
 
 The AgentCore browser and code interpreter aren't offered. They can be added later as tools a use case opts into.
 
@@ -85,8 +85,8 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 
 ### 6. Guardrail, failover and budgets
 
-- **Guardrail (changed 30&#8209;11&#8209;2026):** agent-dispatcher applies the use case's `guardrailId`, or the deployment's, with `ApplyGuardrail`, and the harness gets no guardrail. It checks every user message together before the agent runs and sends on the text with personal details hidden, then checks the answer before returning it. A block sets `guardrailIntervened`, and the answer is the guardrail's message. If a check can't be made, the request fails. See [Why agent-dispatcher applies the guardrail](#why-agent-dispatcher-applies-the-guardrail).
-- **Failover ([ADR-010](ADR-010-model-failover.md)):** `choose_models()` picks the model, as everywhere else. A `runtimeClientError` that says the model is throttled, unavailable or not found counts a failure for that model and retries the request once on the fallback, in a new session, unless the agent has called a tool other than document search, which could repeat a change (ADR-010, amended 30&#8209;11&#8209;2026).
+- **Guardrail (changed 30&nbsp;Nov&nbsp;2026):** agent-dispatcher applies the use case's `guardrailId`, or the deployment's, with `ApplyGuardrail`, and the harness gets no guardrail. It checks every user message together before the agent runs and sends on the text with personal details hidden, then checks the answer before returning it. A block sets `guardrailIntervened`, and the answer is the guardrail's message. If a check can't be made, the request fails. See [Why agent-dispatcher applies the guardrail](#why-agent-dispatcher-applies-the-guardrail).
+- **Failover ([ADR-010](ADR-010-model-failover.md)):** `choose_models()` picks the model, as everywhere else. A `runtimeClientError` that says the model is throttled, unavailable or not found counts a failure for that model and retries the request once on the fallback, in a new session, unless the agent has called a tool other than document search, which could repeat a change (ADR-010, amended 30&nbsp;Nov&nbsp;2026).
 - **Budgets:** the stream's token usage is added up across all the calls of a request and reported in `inputTokens` and `outputTokens`, so `CostEnforcer` counts it like any other runtime's.
 - **Limits:** an iteration limit and a timeout for each request, as deployment settings with defaults. A use case override can come later if one is needed.
 
@@ -99,9 +99,9 @@ The cost is a cold start on every request, about 6 seconds, which the async path
 
 ### Built so far
 
-The runtime is built and checked on dev in eu-west-2 with the public network (20&#8209;11&#8209;2026). Three things differ from the design or were found on the way:
+The runtime is built and checked on dev in eu-west-2 with the public network (20&nbsp;Nov&nbsp;2026). Three things differ from the design or were found on the way:
 
-- **Gateway tools came after the first build.** The registry refused `gateway:` entries until their naming was tested on dev (23&#8209;11&#8209;2026, eu-west-1): the model sees a target's tools as `<target>___<tool>`, `@gateway/<target>___*` allows one target's tools, and a target the Gateway doesn't have leaves the agent without them rather than failing. The harness runs Gateway tools itself within the stream. When the model calls one together with `search_documents`, the harness stops with `tool_use` and returns both calls; the adapter answers only `search_documents`, and the harness runs the Gateway tool on the next call. A target name can be at most 51 characters, so its pattern fits the 64 that `allowedTools` allows.
+- **Gateway tools came after the first build.** The registry refused `gateway:` entries until their naming was tested on dev (23&nbsp;Nov&nbsp;2026, eu-west-1): the model sees a target's tools as `<target>___<tool>`, `@gateway/<target>___*` allows one target's tools, and a target the Gateway doesn't have leaves the agent without them rather than failing. The harness runs Gateway tools itself within the stream. When the model calls one together with `search_documents`, the harness stops with `tool_use` and returns both calls; the adapter answers only `search_documents`, and the harness runs the Gateway tool on the next call. A target name can be at most 51 characters, so its pattern fits the 64 that `allowedTools` allows.
 - **agent-dispatcher bundles its own boto3.** The Lambda runtime's is too old for `InvokeHarness`'s `runtimeUserId`.
 - **Permissions:** `InvokeHarness` is authorised as `bedrock-agentcore:InvokeAgentRuntime` on the harness, and `StopRuntimeSession` is called with the harness ARN and authorised against the harness's endpoint (`runtime-endpoint/DEFAULT`). Called with the runtime's ARN, it fails: the runtime is managed by the harness and can't be called directly.
 
@@ -109,7 +109,7 @@ Measured on dev: about 750 tokens and about $0.0007 of runtime time (0.0022 vCPU
 
 ### MCP servers through the Gateway
 
-**Decision (24&#8209;11&#8209;2026):** a managed agent uses an MCP server through the deployment's AgentCore Gateway, with the server added as one of its MCP server targets and named as `gateway:<target>`. It doesn't name servers in `mcpServers` directly (`mcp:<server>`): the registry, the admin console and the `ManagedAgentUseCase` construct refuse that, with a message saying to add the server to the Gateway instead.
+**Decision (24&nbsp;Nov&nbsp;2026):** a managed agent uses an MCP server through the deployment's AgentCore Gateway, with the server added as one of its MCP server targets and named as `gateway:<target>`. It doesn't name servers in `mcpServers` directly (`mcp:<server>`): the registry, the admin console and the `ManagedAgentUseCase` construct refuse that, with a message saying to add the server to the Gateway instead.
 
 **Checked on dev** (eu-west-1, in a VPC): the ExampleTools stack's mock MCP server, added to the example Gateway as the target `expenses-rates` with an API key the Gateway holds, answered a managed agent's tool call through the Gateway, as it did a Strands agent's. Creating the target makes the Gateway list the server's tools, which checks the server works with it. No platform code was needed: managed agents already used Gateway targets, and an MCP server target is one.
 
@@ -124,7 +124,7 @@ It would save a deployment that wants managed agents with MCP servers from setti
 
 ### Why agent-dispatcher applies the guardrail
 
-**Decision (30&#8209;11&#8209;2026):** the guardrail first went to the harness in `additionalParams.guardrailConfig`. On dev, it blocked a user's "Yes, please book it." as a prompt attack. Bedrock checks every message in a call as user input unless some are marked with `guardContent`, so it was checking the agent's own earlier booking summary. `InvokeHarness` messages can't hold `guardContent`, and `additionalParams` go to Bedrock's Converse API as they are, so Strands' `guardrail_latest_message` setting can't be turned on there (and is ruled out below). The Strands runtime had the same fault, and marks its user messages instead.
+**Decision (30&nbsp;Nov&nbsp;2026):** the guardrail first went to the harness in `additionalParams.guardrailConfig`. On dev, it blocked a user's "Yes, please book it." as a prompt attack. Bedrock checks every message in a call as user input unless some are marked with `guardContent`, so it was checking the agent's own earlier booking summary. `InvokeHarness` messages can't hold `guardContent`, and `additionalParams` go to Bedrock's Converse API as they are, so Strands' `guardrail_latest_message` setting can't be turned on there (and is ruled out below). The Strands runtime had the same fault, and marks its user messages instead.
 
 **Checked on dev** (eu-west-1, the airline example's guardrail, with no booking tools):
 
@@ -143,7 +143,7 @@ It would save a deployment that wants managed agents with MCP servers from setti
 
 The impact is low for agents that only read, as the user sees only the checked answer. For agents that change things, the safeguards belong in the tools and the client application, whatever the runtime: permissions and limits, changes that are safe to repeat, and confirmation enforced outside the model where it matters ([tools that act for the signed-in user](../agentcore.md#tools-that-act-for-the-signed-in-user)). Checking the text between tool calls wouldn't replace them, so the platform doesn't add another check there.
 
-**What the harness logs:** because the answer is checked after the harness returns it, the harness's own log held answers that were then blocked. Before this change it held only the refusal. The harness runs OpenTelemetry's Bedrock instrumentation, which logged the instructions, user messages, tool calls and results, and answers. On dev (30&#8209;11&#8209;2026), every copy found of a request's made-up details in that log came from it. So the harness sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=`, which redacts the same text in Strands' own telemetry, should the harness record it. AWS doesn't document either for the harness, so a system test checks that a request's text isn't in its log. If a harness update brings it back, that test fails and this decision needs another look.
+**What the harness logs:** because the answer is checked after the harness returns it, the harness's own log held answers that were then blocked. Before this change it held only the refusal. The harness runs OpenTelemetry's Bedrock instrumentation, which logged the instructions, user messages, tool calls and results, and answers. On dev (30&nbsp;Nov&nbsp;2026), every copy found of a request's made-up details in that log came from it. So the harness sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=`, which redacts the same text in Strands' own telemetry, should the harness record it. AWS doesn't document either for the harness, so a system test checks that a request's text isn't in its log. If a harness update brings it back, that test fails and this decision needs another look.
 
 `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` and `DISABLE_ADOT_OBSERVABILITY` weren't used: other projects report that the first moves the text to traces, and the second removes all of the telemetry.
 
@@ -178,7 +178,7 @@ If the harness supports marked messages later, its own guardrail can be looked a
 
 **Not decided here:**
 
-- The AgentCore browser and code interpreter. (`mcp:<server>` tools were decided on 24&#8209;11&#8209;2026, below.)
+- The AgentCore browser and code interpreter. (`mcp:<server>` tools were decided on 24&nbsp;Nov&nbsp;2026, below.)
 - Streaming the answer over the WebSocket.
 - A use case's own iteration limit.
 

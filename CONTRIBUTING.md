@@ -181,7 +181,7 @@ These must happen in the **same commit** as the code change, never after:
 | What a deployment does changed | A system test in `src/tests/system/` added or updated ([testing guide](docs/guides/testing.md#what-a-change-needs)) |
 | Workflow or convention changed | `CONTRIBUTING.md`, or the [maintainer guide](docs/guides/maintaining.md) for releases, CI, deploys and the Roadmap |
 
-**Dates.** Write dates in the documentation in UK format, `dd-mm-yyyy` (for example 07-11-2026). Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the hyphens as `&#8209;` (a non-breaking hyphen).
+**Dates.** Write dates in the documentation as `dd MMM yyyy`, with a two-digit day and the month's three-letter name (for example 07 Nov 2026), so no reader can mix up the day and the month. Leave dates in code, in config and API examples, and in the generated `CHANGELOG.md` as they are. In a table column that mustn't wrap, such as the ADR and Date columns of the [ADR index](docs/architecture/adr/README.md), write the spaces as `&nbsp;` (for example `07&nbsp;Nov&nbsp;2026`).
 
 **Tables.** Sort a table's rows alphabetically by its first column, so a reader can find a row without reading them all. Keep the order only where it means something: steps, layers, a lifecycle, a scale such as priority, deploy or reading order, or IDs. A row that sums up the others, such as a total, goes last. Each row stands on its own, never "as above", because a later sort can move what it points to.
 

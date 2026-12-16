@@ -93,7 +93,7 @@ Use `--source INPUT` for a user's message. The result gives the filter, and its 
 | `MEDIUM` | High and medium confidence |
 | `LOW` | High confidence only |
 
-**A known case:** the default `SEXUAL` filter (`HIGH`, Classic tier) can block a harmless answer that says a person was added to an account or booking and calls them an "adult". Checked as answers on dev on 30-11-2026 (eu-west-1):
+**A known case:** the default `SEXUAL` filter (`HIGH`, Classic tier) can block a harmless answer that says a person was added to an account or booking and calls them an "adult". Checked as answers on dev on 30 Nov 2026 (eu-west-1):
 
 - "*(name)* has been added to your account as an adult traveller" was blocked for all 20 made-up names tried, at medium confidence for 19 and low for one. Four other sentences with "adult", about a library member, an insurance dependant, a museum ticket and a course, were allowed for all 20. Names made no difference to what was blocked in those sentences, but in a longer answer near the limit, changing the name did.
 - With one made-up name, 6 of 24 other sentences were blocked. All 6 said a person was added to an account or booking, and used "adult". The other sentences, on account changes, HR, health, sexual health and social care, were allowed, and so were some close to the blocked ones.

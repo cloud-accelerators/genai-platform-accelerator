@@ -1,6 +1,6 @@
 # ADR-022: Internal and External Use Cases in One Deployment
 
-**Date:** 07-11-2026  
+**Date:** 07 Nov 2026  
 **Status:** Proposed  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-88 to FR-96, FR-98, FR-99 and NFR-19 in the [requirements](../../requirements.md); NFR-7 restated

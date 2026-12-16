@@ -44,7 +44,7 @@ This repository doesn't deploy anything to your accounts. You deploy a release y
 | A private copy of the repository | Create a private repository from a release tag. Its copy of `.github/workflows/release-please.yml` would open release PRs and create tags that clash with this repository's, so delete it, or change its tag names |
 | A private deployment repository | Keep only your `env.<env>.json` files and any deploy scripts in it, and check out this repository at a release tag to deploy ([deploying a new release](#deploying-a-new-release)) |
 
-- **It isn't ready for production yet.** Read [Status and feedback](../../README.md#-status-and-feedback) before you deploy it with a production configuration.
+- **It isn't ready for production yet.** Read the [status notice](../../README.md) at the top of the README before you deploy it with a production configuration.
 - **Keep your configuration private,** never in a public fork: `env.<env>.json` names your accounts, VPCs and email addresses.
 - **Keep secrets in AWS Secrets Manager,** never in configuration or code. The platform reads the ones it needs from there, such as MCP server keys ([MCP server secrets](../runbooks/agentcore-container-deployment.md#mcp-server-secrets)).
 - **Deploy production only from a release tag,** so it always matches a tagged release. Guidance on upgrading from one release to the next is planned.

@@ -13,24 +13,24 @@ An independent open-source project, not affiliated with, sponsored or endorsed b
 
 ## 🎯 What it is
 
-The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant for staff or a product help assistant for customers, is then registered on the platform rather than built from scratch, and can use all of those layers without building them. The API and the rest of these docs call an assistant a **use case**.
+The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant or an IT service desk assistant for staff, is then registered on the platform rather than built from scratch, and can use all of those layers without building them. The API and the rest of these docs call an assistant a **use case**.
 
-![GenAI Platform Accelerator platform layers. Client applications (web or intranet apps, chat apps, other systems) call the platform, whose layers run top to bottom: entry and sign-in (REST and WebSocket API, AWS WAF, Cognito or your own identity provider); runtime router (budget check, semantic cache, use case registry); runtimes, per use case (Simple RAG, Strands agent, Managed agent, Pipeline); knowledge and models (Amazon Bedrock models, a vector store in S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases, AgentCore Memory); and checks (Bedrock Guardrails, LLM-as-Judge, human review). Across every assistant: cost controls, a nightly evaluation of answers from documents, observability, and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
+![GenAI Platform Accelerator layers. Client applications call the platform, whose layers run top to bottom: entry and sign-in; runtime router; runtimes (Simple RAG, Strands agent, managed agent, Pipeline); knowledge and models; and checks (Guardrails, LLM-as-Judge, human review). Cost controls, evaluation, observability and an audit record apply across every assistant.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
 ### The foundational layers
 
-Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/glossary.md).
+Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossary](docs/glossary.md). Each layer's name links to its detail.
 
 | Layer | What it provides | Why you want it |
 |---|---|---|
-| **Entry and sign-in** | One REST and WebSocket API for every assistant, behind AWS WAF, with sign-in through Cognito (with MFA) or your own identity provider, or IAM and API keys for other systems. Simple RAG answers that can't be sent for human review can stream over the WebSocket as they're written | Only approved people and systems can reach any assistant, and there's one front door to secure and monitor instead of one per assistant |
-| **Runtime router** | For every request: a check against the user's and the assistant's daily token budget, a semantic cache that answers repeated questions, and the registry that holds each assistant's settings | Budgets are checked before any AI model is called, to limit spending (not a hard cap: questions already running can go over), repeated questions cost almost nothing, and a new assistant is a registration through the API, with no code or redeploy |
-| **Runtimes** | Four ways for an assistant to work, chosen per assistant: Simple RAG (answers from your documents), a Strands agent (reasons and calls tools, including MCP servers and AgentCore Gateway tools), a managed agent (an agent defined only by settings, run on AgentCore Harness, that searches your documents and calls AgentCore Gateway tools) and Pipeline (chains assistants, each step feeding the next) | Each assistant uses the pattern it needs without anyone building it, and can switch pattern without a redeploy |
-| **Knowledge and models** | Amazon Bedrock models (Claude by default, changed in config), automatic ingestion of your documents, including PDF, Word, HTML and CSV files, into a vector store (S3 Vectors, OpenSearch Serverless or Bedrock Knowledge Bases), conversation history, and AgentCore Memory for Strands agents | Upload documents and they become searchable; models can change without code changes; assistants remember the conversation, and Strands agents remember each user across conversations |
-| **Checks** | Bedrock Guardrails (blocked topics, personal data, prompt attacks), an LLM-as-Judge that scores answers from documents against their sources, and human review for low-scoring answers | Unsafe questions and answers are blocked, doubtful answers from documents go to an expert before the user sees them (no check catches everything), and experts can add approved answers to the assistant's knowledge |
-| **Across every assistant** | Daily token budgets per user, per assistant and overall; a nightly evaluation that asks each assistant answering from documents (`simple-rag`) the questions in its golden dataset and scores its answers ([RAGAS](docs/runbooks/ragas-evaluation.md#what-ragas-is)-style), with alerts when scores drop; tracing and metrics (X-Ray, CloudWatch); and an audit record of every request (see [Security](docs/security.md#audit-records)) | You can limit and see token use, see how each assistant's answers are judged, notice when a document assistant's answers get worse, and show who asked what. A report of each assistant's cost is planned |
+| **[Entry and sign-in](docs/security.md#how-a-request-is-authenticated-and-authorised)** | One REST and WebSocket API behind AWS WAF; sign-in with Cognito, your own identity provider, IAM or API keys | One front door to secure and monitor, open only to approved people and systems |
+| **[Runtime router](docs/architecture/platform-rules.md#request-pipeline)** | Daily token budget checks, a semantic cache and the registry of each assistant's settings | Spending is checked before any model is called, repeated questions cost almost nothing, and a new assistant needs no redeploy |
+| **[Runtimes](docs/guides/choosing-a-runtime.md)** | Simple RAG, Strands agent, managed agent (AgentCore Harness) or Pipeline, chosen per assistant | Each assistant uses the pattern it needs, and can switch without a redeploy |
+| **[Knowledge and models](docs/architecture/data-flows.md)** | Bedrock models, automatic document ingestion into a vector store, conversation history and AgentCore Memory | Uploaded documents become searchable, and models change without code changes |
+| **[Checks](docs/architecture/platform-rules.md#answer-quality)** | Bedrock Guardrails, an LLM-as-Judge that scores answers against their sources, and human review | Unsafe questions and answers are blocked, and doubtful answers go to an expert first |
+| **[Across every assistant](docs/architecture/README.md#why-this-architecture)** | Daily token budgets, a nightly evaluation, tracing and metrics, and an audit record of every request | You can limit and see spending, notice when answers get worse, and show who asked what |
 
 ### Why a platform
 
@@ -63,15 +63,15 @@ Not every control is built yet. [Security](docs/security.md) lists what's in pla
 
 ### Models
 
-At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's called first while it keeps failing: point them at any Bedrock model the Converse API supports (Titan, Llama, Mistral, Command or Claude) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. Reasoning models, which put their reasoning before the answer, don't work yet. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
+At runtime, the platform calls Amazon Bedrock using the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html), which is model-agnostic. The models are settings, `bedrockModelId` for answers and `judgeModelId` for the judge, each with a fallback that's used while the main model keeps failing. Point them at any Bedrock model the Converse API supports (Titan, Llama, Mistral, Command or Claude) with a config change and redeploy, or change them in AppConfig without one — no code changes needed. Reasoning models, which put their reasoning before the answer, don't work yet. A use case can choose its own model, from the models the deployment allows (`allowedModelIds`).
 
 Bedrock retires models over time, and a retired model makes every call fail, so the platform checks every model it uses each day and emails the alert address when one is scheduled for retirement — see [Retirement alerts](docs/runbooks/bedrock-model-access.md#retirement-alerts). Check a model is Active before you switch to it ([Model lifecycle](docs/runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time)).
 
 ### How it relates to other projects
 
-The main difference is shape. This project is one deployment that every assistant shares: each request goes through the same API and router, where sign-in, daily budgets, answer checks, human review and the audit record happen, so they're applied the same way to every assistant and a reviewer checks them in one place. A new assistant is an entry in the registry, added through the API without a deployment.
+Unlike the projects below, this one is a single deployment that every assistant shares: each request goes through the same API and router, where sign-in, daily budgets, answer checks, human review and the audit record happen, so they're applied the same way to every assistant and a reviewer checks them in one place. A new assistant is an entry in the registry, added through the API without a deployment.
 
-- **[Generative AI Application Builder on AWS](https://docs.aws.amazon.com/solutions/generative-ai-application-builder-on-aws/)** is an AWS Solution with a web dashboard that deploys each chat or agent application as its own stack, with its own API, web UI and settings. AWS is retiring it on 28-02-2027.
+- **[Generative AI Application Builder on AWS](https://docs.aws.amazon.com/solutions/generative-ai-application-builder-on-aws/)** is an AWS Solution with a web dashboard that deploys each chat or agent application as its own stack, with its own API, web UI and settings. AWS is retiring it on 28 Feb 2027.
 - **[Amazon Bedrock AgentCore samples](https://github.com/awslabs/agentcore-samples)** show how to build, deploy and run individual agents on AgentCore, across frameworks. This project uses AgentCore services (Runtime, Memory, Identity, Gateway and Harness) to run two of its four runtimes, the Strands agent and the managed agent, alongside answers from documents and pipelines, all behind the same shared layers.
 
 ---
@@ -116,6 +116,8 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 
 For anything other than a dev account, deploy the five platform stacks on their own and register a use case of your own ([route B](docs/getting-started.md#two-ways-through)). To remove a deployment, see [Removing a deployment](docs/getting-started.md#removing-a-deployment).
 
+**Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
+
 ---
 
 ## 📁 Project structure
@@ -140,29 +142,15 @@ genai-platform-accelerator/
 
 ## ⚡ Claude Code skills
 
-Using Claude Code is optional: nothing in the platform depends on it. If you do use it, the repository is set up as a worked example of Claude Code speeding up work on a CDK/Lambda codebase. It reads `CLAUDE.md` for the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common extension tasks without you explaining the codebase each time. In a Claude Code session started in the repository folder, type a skill with what it should work on, such as `/explain src/services/semantic-cache/src/handler.py`, or describe the task and Claude Code picks the matching skill; type `/` to list them. [Claude Code skills](docs/guides/claude-code-skills.md) says what each one needs, what it costs and what Claude Code can run on its own.
+Using Claude Code is optional: nothing in the platform depends on it. If you do use it, `CLAUDE.md` gives it the architecture and conventions, and the [skills](https://code.claude.com/docs/en/skills) in `.claude/skills/` handle common tasks, such as adding a config field, deploying or tracing a failed request, without you explaining the codebase each time.
 
-| Skill | What it does |
-|---|---|
-| `/add-config-field` | Adds or changes a config field, with its checks, tests, example config and docs |
-| `/add-lambda` | Scaffolds a Lambda following the project's conventions, with its test file |
-| `/add-runtime` | Scaffolds a new runtime adapter (LangGraph, CrewAI) alongside the existing four |
-| `/add-use-case` | Asks what the use case is for, recommends a runtime and builds the registry JSON, `curl` and S3 upload commands |
-| `/debug-request` | Traces a `requestId` through logs, DynamoDB and X-Ray |
-| `/deploy` | Pre-flight checks, then the deploy commands in stack order and system tests |
-| `/explain` | Explains a file, concept or request flow |
-| `/golden-dataset` | Builds an evaluation dataset and runs an evaluation |
-| `/test-plan` | Works out which unit and system tests a change needs, with the commands and a rough cost |
-| `/test-prompt` | Tests a Bedrock Prompt Management prompt version before it goes live |
-| `/troubleshoot-ingestion` | Finds why a document isn't appearing in RAG results |
-| `/update-model` | Replaces a default model, such as one Bedrock is retiring, or adds, removes or replaces an allowed model or a prompt router's model, in the config, registry, fallbacks and docs |
-| `/write-test` | Writes unit tests for a Lambda handler |
+[Claude Code skills](docs/guides/claude-code-skills.md) says what each skill does, how to run it, what it needs and what it costs.
 
 ---
 
 ## 🚦 Status and feedback
 
-The accelerator is an open-source starting point, not a finished product, and still before version 1.0. Settings and API fields can change between releases, and the [changelog](CHANGELOG.md) marks every breaking change. It has been deployed to a dev account and tested end to end with the [system tests](docs/guides/testing.md#system-tests), but not yet run in production. Reasoning models, which put their reasoning before the answer, don't work yet ([Models](#models)). Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). The [requirements](docs/requirements.md) say what's built and what's still to do. There's no support agreement.
+Until version 1.0, settings and API fields can change between releases; the [changelog](CHANGELOG.md) marks every breaking change. Options not yet tested on a deployment have an [untested-path issue](../../issues?q=is%3Aissue+is%3Aopen+label%3Auntested-path), and known bugs are tracked as [issues](../../issues?q=is%3Aissue+is%3Aopen+label%3Abug). There's no support agreement.
 
 Feedback is very welcome, all on GitHub:
 
@@ -174,11 +162,9 @@ Feedback is very welcome, all on GitHub:
 
 ## 🤝 Contributing
 
-**Contributing:** fork the repository and open a pull request. If your change affects what's deployed or how it behaves in AWS, test it in your own AWS account and include the results ([testing in AWS](CONTRIBUTING.md#testing-in-aws)).
+Contributions are welcome: fork the repository and open a pull request. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md), and [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. If your change affects what's deployed or how it behaves in AWS, test it in your own AWS account and include the results ([testing in AWS](CONTRIBUTING.md#testing-in-aws)).
 
-**Running your own:** use a release in your own AWS accounts. You're responsible for its configuration, deployment, upgrades, security and costs. Keep private configuration in a private repository, not a public fork ([your own copy](docs/guides/deployment.md#your-own-copy)).
-
-Contributions are welcome. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). [CONTRIBUTING.md](CONTRIBUTING.md) takes you from agreeing a change to opening a pull request, including from a fork. To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
+To find something to work on, look for issues marked [help wanted](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), or see the [Roadmap](https://github.com/orgs/cloud-accelerators/projects/3) for what's planned and in what order ([how the Roadmap works](docs/guides/maintaining.md#the-roadmap-labels-and-milestones)). Comment on an issue before you start work on it. For anything larger than a fix that doesn't have an issue, open an issue or a discussion first, so the approach can be agreed before you build it.
 
 ---
 

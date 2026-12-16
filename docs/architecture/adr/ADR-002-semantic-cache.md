@@ -1,6 +1,6 @@
 # ADR-002: Semantic Cache Implementation
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted, with noted migration path  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-13 and FR-78 in the [requirements](../../requirements.md)
@@ -68,12 +68,12 @@ flowchart TB
     Hit -->|"no"| Continue --> Store
 ```
 
-**Update (18-11-2026):** each cached answer also records `embeddingModel`, and a
+**Update (18 Nov 2026):** each cached answer also records `embeddingModel`, and a
 lookup only compares with entries from the current embedding model, or untagged
 ones stored before the tag existed, so a changed `embeddingModelId` never matches
 a question against another model's vector.
 
-**Amended 04-11-2026.** Testing in dev found that the lookup never applied the
+**Amended 04 Nov 2026.** Testing in dev found that the lookup never applied the
 namespace filter shown above: entries didn't record their use case, so a
 question could be answered from another use case's cached answer and documents.
 Entries now store their `namespace` (the use case ID), and the lookup scans only
@@ -92,7 +92,7 @@ right in every one of 36 live checks.
   adds ~10–20ms per 1000 entries.
 - This is a conscious "build for now, migrate when needed" decision.
 
-## Update (01-12-2026): lookups query an index, and vectors are stored as binary
+## Update (01 Dec 2026): lookups query an index, and vectors are stored as binary
 
 Each lookup scanned every use case's entries, up to 5,000 in total. Past that, it
 could miss a match with no sign that it had stopped early. This update replaces the

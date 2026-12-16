@@ -29,6 +29,8 @@ The platform exists so that these controls apply to every use case, whoever buil
 | Storage limitation | An administrator can delete a deregistered use case for good, with its documents, index, reviewed answers, golden dataset, cached answers and every conversation with it and the AgentCore Memory taken from them, so data for a use case that's no longer needed isn't kept without purpose. Reviews and audit records stay, and a record of who deleted it ([removing a use case](guides/building-use-cases.md#removing-a-use-case)). Reusing a deregistered use case's ID brings its data back: registered for a different purpose or wider groups, its documents can reach people they weren't meant for, so delete it first ([reusing a use case ID](guides/building-use-cases.md#removing-a-use-case)) |
 | Vector store access | Each Lambda that stores or searches documents has IAM permission on that store only. With OpenSearch Serverless, the collection also has data access policies (`<appName>-data-know`, `<appName>-data-orch`) that name just those Lambdas' roles, and a network policy that accepts requests only through its VPC endpoint, so nothing outside the VPC can read or change it, operators included. The `knowledge-index` Lambda lists and deletes its indexes for them ([Knowledge indexes](runbooks/knowledge-indexes.md)) |
 
+No check catches everything. The guardrail can miss an unsafe question or answer, the judge can score a wrong answer well, and human review only sees the answers the judge scores low, so a confident wrong answer can still reach a user.
+
 ## How a request is authenticated and authorised
 
 Every request is checked in two places, and neither is the client app:

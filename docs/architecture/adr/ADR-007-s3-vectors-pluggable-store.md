@@ -1,6 +1,6 @@
 # ADR-007: S3 Vectors as a Pluggable Alternative Vector Store
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-11 in the [requirements](../../requirements.md)
@@ -14,7 +14,7 @@ The Accelerator uses Amazon OpenSearch Serverless as its vector store for RAG
 (two OCUs per collection) regardless of query volume. For teams exploring the
 Accelerator or running low-traffic use cases, this is a significant operational cost.
 
-Amazon S3 Vectors reached general availability on 15-07-2025. It is a
+Amazon S3 Vectors reached general availability on 15 Jul 2025. It is a
 purpose-built vector store with no minimum compute cost — you pay only for
 storage (per GB) and query throughput (per query). The boto3 client is
 `s3vectors`; the resource type is `AWS::S3Vectors::VectorBucket`.
@@ -42,13 +42,13 @@ The active backend is selected via the `VECTOR_STORE_BACKEND` environment variab
 - `"opensearch"` (default) — no behaviour change from before this ADR
 - `"s3vectors"` — routes all indexing and retrieval through S3 Vectors
 
-*Update 07-11-2026:* the default is now `s3vectors`, not `opensearch` as written above
+*Update 07 Nov 2026:* the default is now `s3vectors`, not `opensearch` as written above
 and in the diagram below. It has been the configuration default since the repository's
-first commit (02-10-2026). S3 Vectors has no minimum cost, which suits dev and smaller
+first commit (02 Oct 2026). S3 Vectors has no minimum cost, which suits dev and smaller
 deployments; OpenSearch Serverless remains the choice for high-volume production use. The backend is now set by
 `vectorStoreBackend` in config, and a third backend, Amazon Bedrock Knowledge Bases, was
 added, with each use case able to choose its own (ADR-019). `BedrockAgentUseCase` and the
-IT Service Desk example, mentioned in the 30-09-2026 update below, were removed with the
+IT Service Desk example, mentioned in the 30 Sep 2026 update below, were removed with the
 `bedrock-agent` runtime (ADR-020).
 
 ### RAG retrieval and ingestion paths
@@ -81,7 +81,7 @@ Set `"vectorStoreBackend": "opensearch"` or `"s3vectors"` in `env.<env>.json`.
 The CDK Foundation stack conditionally provisions the S3 vector bucket (via `CfnResource`)
 only when `"s3vectors"` is selected. OpenSearch Serverless is always provisioned.
 
-*Update 30-09-2026:* OpenSearch Serverless is now provisioned only when `"opensearch"`
+*Update 30 Sep 2026:* OpenSearch Serverless is now provisioned only when `"opensearch"`
 is selected, together with its VPC endpoint. An empty collection still bills the 2-OCU
 minimum (about $350/month at $0.24/OCU-hour — the ~$700 figure above was the older
 4-OCU minimum), which defeated the purpose of choosing S3 Vectors. `BedrockAgentUseCase`
@@ -111,7 +111,7 @@ S3 Vectors has no equivalent of OpenSearch's `_delete_by_query`. Two strategies:
    are left. The query vector is a unit vector, since a cosine index rejects an
    all-zero one. A warning is logged when this path deletes anything.
 
-**Update (13-12-2026):** OpenSearch Serverless has no `_delete_by_query` either,
+**Update (13 Dec 2026):** OpenSearch Serverless has no `_delete_by_query` either,
 and the `OpenSearchVectorStore` written for it had never run against a real
 collection. Checking its calls against the service's documentation before the
 first deploy, and then the dev system tests, found that the managed service
@@ -177,7 +177,7 @@ Each vector is stored with filterable and non-filterable metadata:
 Filterable fields enable the stale-chunk fallback filter. Non-filterable fields
 hold large text content that would otherwise consume the 2 KB filterable budget.
 
-**Update (18-11-2026):** each vector also records `embeddingModel`, the model that
+**Update (18 Nov 2026):** each vector also records `embeddingModel`, the model that
 made it, in S3 Vectors and OpenSearch Serverless alike, and every search filters
 to the current model's vectors, or untagged ones stored before the tag existed.
 Two models' vectors are then never compared, even at the same vector size

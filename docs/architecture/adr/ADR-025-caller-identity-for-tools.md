@@ -1,6 +1,6 @@
 # ADR-025: The Caller's Identity for Agent Tools
 
-**Date:** 24-11-2026  
+**Date:** 24 Nov 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-93 in the [requirements](../../requirements.md); builds on FR-36 and FR-83 ([ADR-023](ADR-023-roles-and-use-case-access.md)) and FR-115, and sets constraints for FR-111 and FR-112
@@ -88,7 +88,7 @@ This is decided per answer, not per use case. An agent with tools still caches a
 
 **Negative**
 
-- One more KMS key (about $1 a month), a KMS `Sign` call per agent run and a KMS `Verify` call per tool call that acts for the user (each $0.03 per 10,000). The dispatcher and pipeline executor need `kms:Sign`, and each tool that checks needs `kms:Verify`. **Since 30-11-2026,** the key's policy also denies `kms:Sign` to every other principal, administrators included. Their two roles have fixed names, `<appName>-agent-dispatcher-signer` and `<appName>-pipeline-executor-signer`, so the policy can name them without the Security stack depending on Orchestration. It doesn't deny managing the key, so whoever can change its policy can still lift this.
+- One more KMS key (about $1 a month), a KMS `Sign` call per agent run and a KMS `Verify` call per tool call that acts for the user (each $0.03 per 10,000). The dispatcher and pipeline executor need `kms:Sign`, and each tool that checks needs `kms:Verify`. **Since 30 Nov 2026,** the key's policy also denies `kms:Sign` to every other principal, administrators included. Their two roles have fixed names, `<appName>-agent-dispatcher-signer` and `<appName>-pipeline-executor-signer`, so the policy can name them without the Security stack depending on Orchestration. It doesn't deny managing the key, so whoever can change its policy can still lift this.
 - `managed-agent` relies on the harness passing baggage on, which AWS doesn't document. A system test catches a change. If it stops, the dispatcher can run the use case's Gateway tools itself instead (see the alternatives).
 - Baggage is meant for tracing. Tracing that copies baggage into spans would store the caller's ID and groups in the trace store, beyond the platform's erasure of a user's data. Nothing on dev does: the entry wasn't in any log or X-Ray trace. Dev has CloudWatch Transaction Search off, though, and so `agentcoreTracingEnabled` off too, and that wasn't tested. A deployment that turns them on should check the `aws/spans` log group for `x-accelerator-caller`.
 - Each tool that acts for the user must call the check and look up ownership itself. The platform can't enforce that a tool does.
@@ -103,7 +103,7 @@ This is decided per answer, not per use case. An agent with tools still caches a
 
 ## Checked on dev
 
-Four questions were checked on dev on 25-11-2026, with the example Gateway's targets allowing extra headers for the test:
+Four questions were checked on dev on 25 Nov 2026, with the example Gateway's targets allowing extra headers for the test:
 
 1. **Does a Lambda target receive an allowed header from a SigV4-signed call?** Yes, in `bedrockAgentCorePropagatedHeaders`, with the name in lower case. The header doesn't need to be signed: one added after signing arrived too. The Gateway refuses names starting `X-Amzn-` and a fixed list such as `Authorization` and `Host`; `baggage`, `traceparent` and `tracestate` are allowed. CDK's `addLambdaTarget` can't set the list (see section 3).
 2. **Does anything set per request reach a target through the harness?** The harness's `agentcore_gateway` tool takes only the Gateway's ARN and its credentials (IAM or OAuth), no headers. Of what `InvokeHarness` takes per request, `baggage` reaches the target with our entry intact, with about 190 characters the harness adds, and `traceparent` and `tracestate` reach it too. A custom AgentCore Runtime header (`X-Amzn-Bedrock-AgentCore-Runtime-Custom-*`) on the `InvokeHarness` call doesn't.
