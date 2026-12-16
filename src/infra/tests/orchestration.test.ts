@@ -1506,10 +1506,16 @@ describe('managed-agent runtime (AgentCore Harness)', () => {
 
   it('keeps message text out of the harness logs', () => {
     template.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
-      EnvironmentVariables: {
+      EnvironmentVariables: Match.objectLike({
         OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'false',
         OTEL_SEMCONV_STABILITY_OPT_IN: 'gen_ai_unredacted_attributes=',
-      },
+      }),
+    });
+  });
+
+  it('turns off the harness OpenTelemetry metrics, which created custom metrics for every request', () => {
+    template.hasResourceProperties('AWS::BedrockAgentCore::Harness', {
+      EnvironmentVariables: Match.objectLike({ OTEL_METRICS_EXPORTER: 'none' }),
     });
   });
 

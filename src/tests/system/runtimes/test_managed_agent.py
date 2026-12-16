@@ -1,5 +1,6 @@
-"""The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, and uses Gateway tools only when allowed them."""
+"""The managed-agent runtime on AgentCore Harness answers from the use case's documents, returns its passages, follows up from the conversation, uses Gateway tools only when allowed them, and creates no custom metrics for each request."""
 
+import json
 import random
 import re
 import time
@@ -151,6 +152,35 @@ def test_agent_logs_keep_no_message_text(deployment, api, managed_agent_use_case
         time.sleep(5)
     time.sleep(30)   # for the rest of the request's lines
     assert not found(word), f"{group} holds the question or the answer, searched for {word}"
+
+
+# Dimensions whose values are new for each request, so each made a new custom metric
+PER_REQUEST_DIMENSIONS = ("event_loop_cycle_id", "tool_use_id", "http.server_name")
+
+
+def test_harness_creates_no_custom_metrics_for_each_request(deployment, api, managed_agent_use_cases):
+    # The harness's OpenTelemetry metrics reach CloudWatch as embedded metric
+    # format records in its log group, under the bedrock-agentcore namespace
+    logs = deployment.session.client("logs")
+    group = _agentcore_log_group(deployment, f"harness_{deployment.names.prefix.replace('-', '_')}_managed_agent")
+    since = int((time.time() - 5) * 1000)
+    result = api.ask(AGENT, "How much is the home office allowance?")
+    assert result["status"] == "COMPLETED", result
+
+    def events(pattern: str) -> list[dict]:
+        pages = logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=since, filterPattern=pattern)
+        return [e for page in pages for e in page["events"]]
+
+    deadline = time.monotonic() + 120
+    while not events(f'"managed-agent-{result["requestId"]}"'):
+        assert time.monotonic() < deadline, f"{group} has no line for the request, so it can't be checked"
+        time.sleep(5)
+    time.sleep(90)   # OpenTelemetry sends metrics once a minute
+    records = [json.loads(e["message"]) for e in events('{ $._aws.CloudWatchMetrics[0].Namespace = "bedrock-agentcore" }')]
+    per_request = sorted({f"{metric['Name']} by {name}" for record in records for name in PER_REQUEST_DIMENSIONS
+                          if name in record for metric in record["_aws"]["CloudWatchMetrics"][0]["Metrics"]})
+    assert not per_request, f"{group} sent metrics with a dimension new for each request: {per_request}"
 
 
 def test_managed_agent_follows_up_from_the_conversation(api, managed_agent_use_cases):
