@@ -1,7 +1,7 @@
 # ADR-027: Hybrid Search and Reranking
 
-**Date:** 10-12-2026  
-**Status:** Accepted (reranking built 12-12-2026, with a use case's own rerank model; keyword search on OpenSearch Serverless built 13-12-2026, with a per-use-case switch)  
+**Date:** 10 Dec 2026  
+**Status:** Accepted (reranking built 12 Dec 2026, with a use case's own rerank model; keyword search on OpenSearch Serverless built 13 Dec 2026, with a per-use-case switch)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-49 in the [requirements](../../requirements.md)
 
@@ -69,7 +69,7 @@ Bedrock's Rerank API offers two models, Amazon Rerank 1.0 and Cohere Rerank 3.5.
 
 ---
 
-## Update (12-12-2026): reranking is built
+## Update (12 Dec 2026): reranking is built
 
 Points 1, 3, 4, 7 and 8 are built, and point 2 in part: a use case can turn reranking off, but can't yet choose its own rerank model. Point 5, keyword search on OpenSearch Serverless, isn't built yet. FR-49 tracks both.
 
@@ -80,7 +80,7 @@ Two of the questions left open above are settled:
 
 ---
 
-## Update (12-12-2026): a use case can choose its rerank model
+## Update (12 Dec 2026): a use case can choose its rerank model
 
 Point 2 is now built in full. A use case chooses its own model with `rerankModelId` in the registry, and the deployment can list the ones it may choose with `allowedRerankModelIds`. The registry refuses any other, IAM grants only those in `rerankRegion`, and a use case whose model is later taken off the list is reranked with the deployment's model. The daily model lifecycle check covers every use case's rerank model and the listed ones, in `rerankRegion`.
 
@@ -88,7 +88,7 @@ Point 2 is now built in full. A use case chooses its own model with `rerankModel
 
 ---
 
-## Update (13-12-2026): keyword search is built, with a switch
+## Update (13 Dec 2026): keyword search is built, with a switch
 
 Point 5 is built, with one change: **a use case can turn keyword search off,** with `enableKeywordSearch: false` in the registry, named like `enableReranking`. Point 5 said it would always be on, with no setting. It's still on by default for every use case on OpenSearch Serverless, but:
 

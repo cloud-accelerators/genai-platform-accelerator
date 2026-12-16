@@ -71,7 +71,7 @@ Bedrock retires models over time, and a retired model makes every call fail, so 
 
 The main difference is shape. This project is one deployment that every assistant shares: each request goes through the same API and router, where sign-in, daily budgets, answer checks, human review and the audit record happen, so they're applied the same way to every assistant and a reviewer checks them in one place. A new assistant is an entry in the registry, added through the API without a deployment.
 
-- **[Generative AI Application Builder on AWS](https://docs.aws.amazon.com/solutions/generative-ai-application-builder-on-aws/)** is an AWS Solution with a web dashboard that deploys each chat or agent application as its own stack, with its own API, web UI and settings. AWS is retiring it on 28-02-2027.
+- **[Generative AI Application Builder on AWS](https://docs.aws.amazon.com/solutions/generative-ai-application-builder-on-aws/)** is an AWS Solution with a web dashboard that deploys each chat or agent application as its own stack, with its own API, web UI and settings. AWS is retiring it on 28 Feb 2027.
 - **[Amazon Bedrock AgentCore samples](https://github.com/awslabs/agentcore-samples)** show how to build, deploy and run individual agents on AgentCore, across frameworks. This project uses AgentCore services (Runtime, Memory, Identity, Gateway and Harness) to run two of its four runtimes, the Strands agent and the managed agent, alongside answers from documents and pipelines, all behind the same shared layers.
 
 ---

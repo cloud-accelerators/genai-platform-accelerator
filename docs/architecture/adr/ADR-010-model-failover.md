@@ -1,13 +1,13 @@
 # ADR-010: Automatic Model Failover
 
-**Date:** 15-09-2026  
-**Status:** Accepted, amended 18-11-2026 (every model, rolling window) and 30-11-2026 (failures partway through an answer)  
+**Date:** 15 Sep 2026  
+**Status:** Accepted, amended 18 Nov 2026 (every model, rolling window) and 30 Nov 2026 (failures partway through an answer)  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-22 in the [requirements](../../requirements.md)
 
 ---
 
-## Amendment (30-11-2026): failures partway through an answer
+## Amendment (30 Nov 2026): failures partway through an answer
 
 Bedrock can fail after it has started to stream an answer. Two things were wrong:
 
@@ -24,7 +24,7 @@ Bedrock can fail after it has started to stream an answer. Two things were wrong
 
 **Alternatives:** carrying on from the failed agent's messages on the fallback would keep its tool results. It wouldn't show whether a tool that was running had finished, and the harness can't do it across sessions. Marking each tool as safe to repeat needs a setting in every tool source. Either can be added later if agents that only read data fail too often.
 
-## Amendment (18-11-2026)
+## Amendment (18 Nov 2026)
 
 As first built, the cross-invocation switch below protected only the deployment's own model, and only for a day at a time. Three things were wrong with it:
 
@@ -89,7 +89,7 @@ codes once the SDK has given up, and switch to the model named in `FALLBACK_MODE
 |---|---|
 | `ModelErrorException` | Model returned an error response |
 | `ModelNotReadyException` | Model is loading / not yet warm |
-| `ModelStreamErrorException` | The model failed while streaming its answer (added 30-11-2026) |
+| `ModelStreamErrorException` | The model failed while streaming its answer (added 30 Nov 2026) |
 | `ModelTimeoutException` | Model took too long to respond |
 | `ServiceUnavailableException` | Bedrock service degradation |
 | `ThrottlingException` | Account quota or model capacity limit hit |
@@ -197,7 +197,7 @@ within the very next request.
   reset the counter by deleting the DynamoDB item.
 - **`ModelFailover` and `ModelCircuitBreakerActivated` metrics** should be added to the
   observability dashboard (ADR-005) and alerted on.
-- **Amendment (18-11-2026):** the circuit check adds one DynamoDB read per model choice
+- **Amendment (18 Nov 2026):** the circuit check adds one DynamoDB read per model choice
   (a batch of three keys), on the router, each pipeline step and the judge, in place of
   the circuit breaker Lambda's one read per request. Reads are on-demand and cost
   fractions of a cent per thousand requests.

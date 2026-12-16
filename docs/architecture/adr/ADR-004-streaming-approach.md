@@ -1,6 +1,6 @@
 # ADR-004: Streaming via API Gateway WebSockets
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-3 and FR-8 in the [requirements](../../requirements.md)
@@ -35,7 +35,7 @@ Gateway — incompatible with the Cognito authorizer pattern in use.
 
 **Polling**: Poor UX. The streaming approach is worth the WebSocket complexity.
 
-## Update (01-12-2026): answers that could be sent for review aren't streamed
+## Update (01 Dec 2026): answers that could be sent for review aren't streamed
 
 Each part of an answer was sent for streaming before the judge scored it. If the
 answer then went to human review, the user would already have seen the draft, and
@@ -60,7 +60,7 @@ low-scoring answers then go to users, not reviewers.
 - **Judging the answer as it's written.** The judge needs the whole answer, and
   earlier parts would already have been sent.
 
-## Update (01-12-2026): the deployment setting is removed
+## Update (01 Dec 2026): the deployment setting is removed
 
 The config had an `enableStreaming` setting for the whole deployment, but the stacks
 never passed it to the router, so it did nothing. It's removed, and synth stops if a

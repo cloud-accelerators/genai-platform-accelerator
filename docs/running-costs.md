@@ -24,7 +24,7 @@ Most of the bill is per question, and most of that is the AI models. With the de
 
 A `managed-agent` use case also pays for its AgentCore Harness session: measured on dev at about $0.0007 a request (0.0022 vCPU-hours and 0.054 GB-hours, at about $0.0895 per vCPU-hour and $0.00945 per GB-hour; check the AgentCore pricing page for your Region). Its agent used about 750 tokens a request in the system tests. The harness costs nothing while no requests run.
 
-A `simple-rag` use case on a prompt router pays the tokens of whichever of the router's models answered, plus **$1.00 per 1,000 routed requests** for the routing (Bedrock pricing page, checked 23-11-2026). The pair available in the EU today is Amazon Nova Lite and Nova Pro, both far cheaper per token than Claude Sonnet, so the routing charge (~$0.001 a question) can be a large part of such an answer's cost. See [Intelligent Prompt Routing](guides/intelligent-prompt-routing.md#what-it-costs).
+A `simple-rag` use case on a prompt router pays the tokens of whichever of the router's models answered, plus **$1.00 per 1,000 routed requests** for the routing (Bedrock pricing page, checked 23 Nov 2026). The pair available in the EU today is Amazon Nova Lite and Nova Pro, both far cheaper per token than Claude Sonnet, so the routing charge (~$0.001 a question) can be a large part of such an answer's cost. See [Intelligent Prompt Routing](guides/intelligent-prompt-routing.md#what-it-costs).
 
 An answer from the semantic cache skips the model, the judge and Guardrails, so each cache hit saves about $0.015–0.03. The production examples below assume 40% of questions are answered from the cache.
 
@@ -36,7 +36,7 @@ An answer from the semantic cache skips the model, the judge and Guardrails, so 
 | Amazon Bedrock (Claude Sonnet) | $5–60 | ~500–3,000 questions/month |
 | Amazon Bedrock (Titan Embeddings) | <$1 | Ingestion + cache lookups |
 | API Gateway + Lambda | <$1 | Per-request pricing at low volume |
-| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01-12-2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on unless `deploymentType` is `"dev"`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01-02-2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
+| AWS WAF | ~$7 | $5 WebACL + $2 rules. Add $1 each (checked 01 Dec 2026) for the known bad inputs and IP reputation rule groups (`enableWafThreatRules`, always on unless `deploymentType` is `"dev"`), and ~$10 if you turn on Bot Control (`enableBotControl`). From 01 Feb 2027, [AWS's new WAF pricing](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-waf-introduces-simplified-pricing/) includes both groups but changes other WAF charges too, so check the price again |
 | Bedrock Guardrails + Comprehend pre-validation | $1–10 | |
 | CloudWatch | $2–5 | Log ingestion at ~$0.50/GB |
 | DynamoDB (on-demand) | <$1 | Cache, audit log, conversations, budgets |

@@ -1,6 +1,6 @@
 # ADR-015: Bedrock Prompt Flows Not Adopted
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-5 in the [requirements](../../requirements.md)

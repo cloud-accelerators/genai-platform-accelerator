@@ -1,6 +1,6 @@
 # ADR-006: Amazon Bedrock AgentCore Integration
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirements:** FR-4 and FR-14 in the [requirements](../../requirements.md)
@@ -41,7 +41,7 @@ inside a 15-minute Lambda timeout with no built-in session management.
 `RUNTIME_STRANDS_RUNTIME_ID` when the env var is set; it falls back to the
 Lambda adapter when the ECR image has not been pushed yet.
 
-**Amended 04-11-2026:** the first test in AWS showed the container was never
+**Amended 04 Nov 2026:** the first test in AWS showed the container was never
 reached. The AgentCore call used the wrong parameter names, and the env var was
 always set, so a use case's own `strandsAgentFunctionName` was ignored. The
 choice is now per use case: with `strandsAgentFunctionName` it runs in that
@@ -110,7 +110,7 @@ agent-to-service authentication, a different concern.
   until after their first session is processed.
 - The alpha CDK package (`@aws-cdk/aws-bedrock-agentcore-alpha`) may have
   breaking changes. Pin to a specific version in production.
-  *Update 30-09-2026:* resolved — migrated to the stable
+  *Update 30 Sep 2026:* resolved — migrated to the stable
   `aws-cdk-lib/aws-bedrockagentcore` module and removed the alpha dependency.
   The only API change was `ManagedMemoryStrategy` `name` → `strategyName`.
 
@@ -118,12 +118,12 @@ agent-to-service authentication, a different concern.
 
 ## Updates
 
-- **Update (11-11-2026):** extracted memories are now filed per user, then per session: `/accelerator/users/{actorId}/{sessionId}/<type>`, defined in `src/infra/lib/agentcore-memory.ts`. They were filed per session only, under `/accelerator/<type>/{sessionId}`, while `retrieve_memories()` searched `/users/{userId}/`, where nothing was ever filed, so no long-term memory reached an answer. The router now retrieves a user's memories from all their sessions, and `DELETE /sessions/{sessionId}` erases the caller's events in the session and the memories extracted from them. Memories filed under the old layout aren't erased by it.
-- **Update (01-12-2026):** extracted memories are now kept within one use case: `/accelerator/users/{actorId}/use-cases/{usecase}/{sessionId}/<type>`. `usecase` is a custom namespace variable (`namespaceKeys`), sent with each event. Before, what one use case learned about a user was given to all the others. Combining the user and use case in the actor ID was rejected: AWS advises against it, and it makes it harder to find and erase everything about one user.
+- **Update (11 Nov 2026):** extracted memories are now filed per user, then per session: `/accelerator/users/{actorId}/{sessionId}/<type>`, defined in `src/infra/lib/agentcore-memory.ts`. They were filed per session only, under `/accelerator/<type>/{sessionId}`, while `retrieve_memories()` searched `/users/{userId}/`, where nothing was ever filed, so no long-term memory reached an answer. The router now retrieves a user's memories from all their sessions, and `DELETE /sessions/{sessionId}` erases the caller's events in the session and the memories extracted from them. Memories filed under the old layout aren't erased by it.
+- **Update (01 Dec 2026):** extracted memories are now kept within one use case: `/accelerator/users/{actorId}/use-cases/{usecase}/{sessionId}/<type>`. `usecase` is a custom namespace variable (`namespaceKeys`), sent with each event. Before, what one use case learned about a user was given to all the others. Combining the user and use case in the actor ID was rejected: AWS advises against it, and it makes it harder to find and erase everything about one user.
   - Retrieving and erasing check each memory's whole path, because in `iam` mode one user's ID can be the start of another's. Memories filed without a use case are never used, but `DELETE /sessions/{sessionId}` still erases them.
   - The memory's 90-day event expiry never covered extracted memories, which AgentCore keeps for good unless their strategy has its own expiry. It's now 90 days. It doesn't cover memories that had already been extracted. Whether AgentCore starts the 90 days again when it updates a memory isn't documented or tested.
   - The runtime router and async post-processor bundle boto3, because the Lambda runtime's doesn't support the new field.
-- **Update (11-11-2026):** only user preferences are extracted now; the summarisation and semantic strategies are removed. Once retrieval worked, the Strands agent answered from summaries and facts of earlier answers instead of searching the knowledge base, so the judge, finding no sources, escalated the answer; those memories would also go stale when a document changed, and kept personal data nothing needed. The router passes a runtime only memories filed as preferences, and the agent treats them as context about the user, not as facts.
+- **Update (11 Nov 2026):** only user preferences are extracted now; the summarisation and semantic strategies are removed. Once retrieval worked, the Strands agent answered from summaries and facts of earlier answers instead of searching the knowledge base, so the judge, finding no sources, escalated the answer; those memories would also go stale when a document changed, and kept personal data nothing needed. The router passes a runtime only memories filed as preferences, and the agent treats them as context about the user, not as facts.
 
 ---
 

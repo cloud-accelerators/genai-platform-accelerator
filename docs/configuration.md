@@ -414,7 +414,7 @@ Each entry of `promptRouters`:
 
 The routers' ARNs, models and fallbacks are written by name to the SSM parameter `/<appName>-prompt-routers`, which the Lambdas read at runtime, so a router replaced with a new ARN needs only the Foundation deploy.
 
-> **Model lifecycle:** these defaults were current on 30-09-2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
+> **Model lifecycle:** these defaults were current on 30 Sep 2026, but Bedrock retires models over time. Once a model reaches end-of-life every call to it fails, and during its Legacy period the price may rise. Check model status before deploying and at least quarterly, and update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` together. See [Model lifecycle](runbooks/bedrock-model-access.md#model-lifecycle--models-are-retired-over-time) for the checks and the full list of places model IDs are set.
 
 ### Models outside the EU
 

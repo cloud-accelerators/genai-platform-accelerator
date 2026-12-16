@@ -1,6 +1,6 @@
 # ADR-014: WebSocket Push for Async Agent Results
 
-**Date:** 15-09-2026  
+**Date:** 15 Sep 2026  
 **Status:** Accepted  
 **Deciders:** Platform Engineering  
 **Requirement:** FR-8 in the [requirements](../../requirements.md)
@@ -81,7 +81,7 @@ flowchart TD
 - `async-postprocessor` must handle `GoneException` from the Management API cleanly — a stale connection must not fail the SFN task
 - The `connectionId` must be passed through the execution chain (`router → SFN input → async-postprocessor`) — adds a field to the SFN payload contract
 
-**Security (added 03-11-2026):**
+**Security (added 03 Nov 2026):**
 - `$connect` was originally unauthenticated, and the router pushed to any `connectionId` a caller named. `$connect` now requires the same sign-in as the REST API (a JWT in the `token` query parameter for `cognito` and `oidc`, SigV4 for `iam`), the connection is stored against the caller's ID, and the router only pushes to a connection the requesting user owns.
 - The WebSocket API isn't created with the private network modes, since API Gateway can't make it private ([ADR-008](ADR-008-network-mode.md)), nor with `api-key` auth, which has no per-user identity. Polling covers those deployments.
 - `simple-rag` token streaming uses the same connection, so it doesn't happen in those deployments either: `enableStreaming` has no effect and the answer comes back whole in the `POST /query` response.
