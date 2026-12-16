@@ -51,6 +51,7 @@ Usage:
 """
 
 import argparse
+import io
 import sys
 import time
 from typing import Any
@@ -631,6 +632,9 @@ class Teardown:
 
 def main() -> None:
     """Parse arguments, resolve the account and Region, and run the teardown."""
+    # Show each line as it's printed, also when the output is piped to tee
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description="Delete a deployed accelerator completely.")
     parser.add_argument("env", nargs="?", default="dev", help="environment name, as in env.<name>.json")
     parser.add_argument("--delete", action="store_true", help="actually delete (default is a dry run)")
