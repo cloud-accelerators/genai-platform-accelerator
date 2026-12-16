@@ -118,3 +118,61 @@ export class QueueDestination implements s3.IBucketNotificationDestination {
     return { arn: this.queue.queueArn, type: s3.BucketNotificationDestinationType.QUEUE, dependencies: [this.queue] };
   }
 }
+
+/**
+ * Lets a role use the deployment's key only through one service, such as
+ * `s3vectors` or `bedrock-agentcore`, for a store that service keeps for it.
+ */
+export function keyUseStatement(scope: Construct, key: kms.IKey, service: string): iam.PolicyStatement {
+  return new iam.PolicyStatement({
+    actions: ["kms:Decrypt", "kms:GenerateDataKey"],
+    resources: [key.keyArn],
+    conditions: { StringEquals: { "kms:ViaService": `${service}.${cdk.Stack.of(scope).region}.amazonaws.com` } },
+  });
+}
+
+/**
+ * Lets S3 Vectors index vectors in the named bucket with the key. Its indexing
+ * service reads the key as itself, not as the caller, so the key's policy must
+ * name it; an existing key's policy can't be changed here, so synth warns with
+ * the statement its owner adds.
+ */
+export function allowVectorIndexing(scope: Construct, key: kms.IKey, vectorBucketName: string): void {
+  const stack = cdk.Stack.of(scope);
+  const bucketArn = `arn:${partitionOf(stack)}:s3vectors:${stack.region}:${stack.account}:bucket/${vectorBucketName}`;
+  const added = key.addToResourcePolicy(new iam.PolicyStatement({
+    principals: [new iam.ServicePrincipal("indexing.s3vectors.amazonaws.com")],
+    actions: ["kms:Decrypt"],
+    resources: ["*"],
+    conditions: {
+      ArnLike: { "aws:SourceArn": [bucketArn, `${bucketArn}/*`] },
+      StringEquals: { "aws:SourceAccount": stack.account },
+      "ForAnyValue:StringEquals": { "kms:EncryptionContextKeys": ["aws:s3vectors:arn", "aws:s3vectors:resource-id"] },
+    },
+  }), true).statementAdded;
+  if (!added) {
+    cdk.Annotations.of(scope).addWarningV2("accelerator:kmsEncryptionKey:s3vectors",
+      `The key's policy must let S3 Vectors index ${vectorBucketName}: allow the service principal ` +
+      `indexing.s3vectors.amazonaws.com kms:Decrypt, with the conditions aws:SourceArn ${bucketArn} and ` +
+      `${bucketArn}/*, and aws:SourceAccount ${stack.account}`);
+  }
+}
+
+/**
+ * The key for AgentCore Memory, which only accepts a key in its own account: the
+ * deployment's key, or `undefined` for the AWS-managed key when the key is in
+ * another account, which synth warns about.
+ */
+export function memoryKey(scope: Construct, key: kms.IKey | undefined): kms.IKey | undefined {
+  if (!key) return undefined;
+  const stack = cdk.Stack.of(scope);
+  const keyAccount = cdk.Arn.split(key.keyArn, cdk.ArnFormat.SLASH_RESOURCE_NAME).account;
+  if (keyAccount && !cdk.Token.isUnresolved(keyAccount) && !cdk.Token.isUnresolved(stack.account)
+      && keyAccount !== stack.account) {
+    cdk.Annotations.of(scope).addWarningV2("accelerator:kmsEncryptionKey:memory",
+      `AgentCore Memory only accepts a key in its own account, and kmsEncryptionKey is in ${keyAccount}, ` +
+      `so Memory keeps the AWS-managed key. Use a key in ${stack.account} to encrypt it too`);
+    return undefined;
+  }
+  return key;
+}

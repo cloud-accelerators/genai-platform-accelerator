@@ -67,3 +67,21 @@ def test_every_queue_uses_the_key(deployment, key_arn):
         if key != key_arn:
             wrong[url] = key
     assert not wrong, f"should be encrypted with {key_arn}: {wrong}"
+
+
+def test_the_vector_bucket_uses_the_key(deployment, key_arn):
+    s3vectors = deployment.session.client("s3vectors")
+    try:
+        bucket = s3vectors.get_vector_bucket(vectorBucketName=deployment.names.vector_bucket)["vectorBucket"]
+    except s3vectors.exceptions.NotFoundException:
+        pytest.skip("no S3 Vectors bucket: vectorStoreBackend is opensearch, with no Knowledge Base the stack creates")
+    assert bucket.get("encryptionConfiguration") == {"sseType": "aws:kms", "kmsKeyArn": key_arn}
+
+
+def test_agentcore_memory_uses_the_key_from_its_own_account(deployment, key_arn):
+    memory = deployment.session.client("bedrock-agentcore-control").get_memory(
+        memoryId=deployment.outputs["AgentCoreMemoryId"])["memory"]
+    account = deployment.session.client("sts").get_caller_identity()["Account"]
+    # Memory only accepts a key in its own account, and otherwise keeps the AWS-managed key
+    expected = key_arn if key_arn.split(":")[4] == account else None
+    assert memory.get("encryptionKeyArn") == expected
