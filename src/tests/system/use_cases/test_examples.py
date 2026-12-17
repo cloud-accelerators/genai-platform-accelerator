@@ -6,7 +6,6 @@ than exact figures: the carry-over rule (5 days) is in both the sample policy an
 typical replacements.
 """
 
-import hashlib
 import re
 import uuid
 
@@ -34,8 +33,10 @@ def test_the_stack_uploaded_each_examples_sample_document(deployment, example_do
     for folder, path in EXAMPLE_DOCUMENTS.items():
         if not has_example(deployment.config, folder):
             continue
-        etag = s3.head_object(Bucket=bucket, Key=f"documents/{folder}/{path.name}")["ETag"].strip('"')
-        assert etag == hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest(), f"documents/{folder}/{path.name} isn't the sample"
+        # Compared byte for byte: with the deployment's KMS key (kmsEncryptionKey), S3's
+        # ETag isn't the object's MD5, so it can't show the object is the sample
+        key = f"documents/{folder}/{path.name}"
+        assert s3.get_object(Bucket=bucket, Key=key)["Body"].read() == path.read_bytes(), f"{key} isn't the sample"
 
 
 def test_hr_assistant_answers_from_its_documents(api):
