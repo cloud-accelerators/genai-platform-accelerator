@@ -219,6 +219,15 @@ def test_books_a_flight_and_lists_it_with_the_starting_bookings(bookings_table):
     assert item["Item"]["ttl"] > item["Item"]["bookedAt"]
 
 
+def test_a_given_seat_is_never_in_an_extra_legroom_row():
+    """The assistant asks before using one of those rows, so a seat it was given would stall a booking."""
+    import handler
+    rows = {int(handler.booked_seat(f"user-{i}", flight, traveller)[:-1])
+            for i in range(2000) for flight in ("EX101", "EX313") for traveller in ("", "TR1A2B")}
+    assert not rows & set(handler.EXTRA_LEGROOM_ROWS)
+    assert rows == set(handler.GIVEN_ROWS)
+
+
 def test_a_booking_gets_a_seat_and_the_standard_fare_unless_given(bookings_table):
     import handler
     result = _book("user-sam", flightNumber="EX313")

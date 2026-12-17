@@ -99,6 +99,10 @@ INFANT, CHILD, ADULT = "infant", "child", "adult"
 BOOKED_FLIGHTS = ("EX101", "EX202")
 # Rows 1 to 39, seats A to F
 SEAT = re.compile(r"^([1-9]|[1-3][0-9])[A-F]$")
+# Rows that cost extra to change to (the sample policy and the assistant's instructions say so)
+EXTRA_LEGROOM_ROWS = (1, 12, 13)
+# The rows a traveller is given a seat in at booking
+GIVEN_ROWS = tuple(row for row in range(10, 35) if row not in EXTRA_LEGROOM_ROWS)
 # Letters (accented too), spaces, hyphens and apostrophes. Braces never match, so
 # a name the platform hid for privacy, such as {NAME}, is refused
 NAME = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,39}$")
@@ -343,9 +347,13 @@ def booking_reference(caller_id: str, flight: str) -> str:
 
 
 def booked_seat(caller_id: str, flight: str, traveller_id: str = "") -> str:
-    """The seat a traveller is given on a flight, unless they choose one. The account holder's by default."""
+    """The seat a traveller is given on a flight, unless they choose one. The account holder's by default.
+
+    Never in an extra-legroom row: those cost extra, and the assistant asks before
+    putting anyone in one, so a seat it was given would stall the booking.
+    """
     digest = int(_digest(caller_id, flight, "seat", *([traveller_id] if traveller_id else []))[:8], 16)
-    return f"{10 + digest % 25}{'ABCDEF'[digest // 25 % 6]}"
+    return f"{GIVEN_ROWS[digest % len(GIVEN_ROWS)]}{'ABCDEF'[digest // len(GIVEN_ROWS) % 6]}"
 
 
 def _price(flight: str, fare: str, group: str) -> int:
