@@ -372,7 +372,13 @@ class Api:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             time.sleep(POLL_SECONDS)
-            poll_status, result = self.call("GET", f"/query/{body['requestId']}")
+            try:
+                poll_status, result = self.call("GET", f"/query/{body['requestId']}")
+            except (TimeoutError, ConnectionError, urllib.error.URLError):
+                # API Gateway always answers within 29 seconds, so no answer means the
+                # connection dropped, not the platform: check again. Only status checks
+                # are retried; asking again could ask the question twice
+                continue
             if poll_status >= 500:   # a throttled status check; ask again
                 continue
             if result.get("status") not in ("RUNNING", "PENDING"):
