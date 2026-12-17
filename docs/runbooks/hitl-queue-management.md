@@ -162,7 +162,7 @@ If the `<appName>-high-hitl-rate` CloudWatch alarm fires, the judge is escalatin
 
 | Cause | Fix |
 |---|---|
-| Judge model is under-performing | Check `judgeModelId` — Haiku is the default, ensure it has model access |
+| Judge model is under-performing | Check `judgeModelId` is a model that suits judging and has model access |
 | `judgeConfidenceThreshold` is too high | Lower the threshold in config (3 is the recommended default) |
 | Knowledge base is stale or incomplete | Re-ingest updated documents; see [document-ingestion-failures.md](document-ingestion-failures.md) |
 | System prompt is ambiguous | Tighten the system prompt for the affected use case |

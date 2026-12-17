@@ -4,7 +4,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, judgeFallbackModelId, rerankSettings, rerankWarnings } from "../config";
+import { AcceleratorConfig, rerankSettings, rerankWarnings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -46,7 +46,7 @@ function sharedEnv(config: AcceleratorConfig, outputs: FoundationOutputs): Recor
     JUDGE_MODEL_ID: config.judgeModelId,
     // The judge's models come from AppConfig through the router; these are used
     // when a request doesn't carry them
-    JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
+    JUDGE_FALLBACK_MODEL_ID: config.judgeFallbackModelId,
     MODEL_FAILOVER_THRESHOLD: String(config.modelFailoverThreshold ?? 5),
     EMBEDDING_MODEL_ID: config.embeddingModelId,
     KNOWLEDGE_BUCKET: outputs.knowledgeBucket.bucketName,

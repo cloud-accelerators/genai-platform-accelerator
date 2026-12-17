@@ -873,10 +873,9 @@ describe('AcceleratorOrchestrationStack', () => {
     it('puts the default models and the judge models in the circuit-breaker flags', () => {
       const flags = circuitBreakerFlags(template);
       expect(flags.activeModel).toBe(mockConfig.bedrockModelId);
-      expect(flags.fallbackModel).toBe(mockConfig.fallbackModelId ?? mockConfig.judgeModelId);
+      expect(flags.fallbackModel).toBe(mockConfig.fallbackModelId);
       expect(flags.judgeModel).toBe(mockConfig.judgeModelId);
-      // Without judgeFallbackModelId the judge falls back to the main model
-      expect(flags.judgeFallbackModel).toBe(mockConfig.bedrockModelId);
+      expect(flags.judgeFallbackModel).toBe(mockConfig.judgeFallbackModelId);
     });
 
     it('leaves allowedModelIds out of the flags when any model is allowed', () => {

@@ -5,6 +5,8 @@
 **Deciders:** Platform Engineering  
 **Requirement:** NFR-12 in the [requirements](../../requirements.md)
 
+> **Superseded in part.** The platform no longer has default models: since 17 Dec 2026 the deployer sets all four in `env.<env>.json`, and synth fails until they do ([ADR-028](ADR-028-no-default-models.md)). The preference for EU inference profiles below still holds for the models the docs and `env.ci.json` use as examples.
+
 ---
 
 ## Context
@@ -66,6 +68,7 @@ Rejected. Scoping `foundation-model` ARNs to the configured model IDs would need
 ## Updates
 
 - **Update (11 Nov 2026):** model retirement is no longer only a manual check. A daily `model-lifecycle` Lambda in the Observability stack checks every model the deployment uses, from the model settings and any use case's own model, against Bedrock's lifecycle API, following each inference profile to its models in every Region it uses. It emails the alert topic when a model turns Legacy, at set points before its end of life and every day of the last week, and a `models-retiring` alarm fires the first day any model has a problem ([Retirement alerts](../../runbooks/bedrock-model-access.md#retirement-alerts)). The manual checks stay in the runbook for choosing a replacement. The Haiku 4.5 end-of-life floor above (16 October 2026) has passed: on 11 Nov 2026 Bedrock listed Haiku 4.5 as Active with no end-of-life date, and the daily check now watches it.
+- **Update (17 Dec 2026):** the models above are no longer defaults. `env.example.json` has placeholders, no setting falls back to another model and no code falls back to a model ID, so each deployment chooses its own ([ADR-028](ADR-028-no-default-models.md)). The docs and `env.ci.json` keep them as examples.
 
 ---
 

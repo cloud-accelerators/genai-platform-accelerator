@@ -2,7 +2,7 @@
 
 These are rough, illustrative estimates to help you plan, not a quote. Your bill depends on your Region, traffic and configuration; use the [AWS Pricing Calculator](https://calculator.aws/) for your own figures.
 
-**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: data transfer, and storage of retained CloudWatch logs. Questions go to `simple-rag` use cases with the default models.
+**Assumptions:** AWS on-demand list prices in US dollars, excluding VAT and other taxes. AWS service charges only, for the resources this Accelerator creates. Not included: data transfer, and storage of retained CloudWatch logs. Questions go to `simple-rag` use cases answered by Claude Sonnet 4.6 and judged by Claude Haiku 4.5, through EU inference profiles. The platform has no default models: you choose them, and your costs follow their prices.
 
 **Service network.** The biggest fixed cost depends on [`serviceNetwork`](configuration.md#service-network):
 

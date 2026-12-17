@@ -52,10 +52,10 @@ export interface AcceleratorPromptProps {
   /**
    * Foundation model used when testing the prompt in the Bedrock console.
    * This does NOT affect which model Accelerator uses at runtime — that is
-   * controlled by BEDROCK_MODEL_ID / judgeModelId in env.dev.json.
-   * Defaults to Claude Haiku (cheapest option for prompt testing).
+   * controlled by bedrockModelId / judgeModelId in env.<env>.json. Required: there's
+   * no default model.
    */
-  modelId?: string;
+  modelId: string;
 
   /** Inference configuration for Bedrock console testing only. */
   inferenceConfig?: {
@@ -89,6 +89,7 @@ export interface AcceleratorPromptProps {
  *       "If the answer is not in the documents, say so clearly.",
  *     ].join("\n"),
  *     inputVariables: ["useCaseId", "date", "userName"],
+ *     modelId: props.config.bedrockModelId,
  *     tags: props.tags,
  *   });
  *
@@ -129,7 +130,7 @@ export class AcceleratorPrompt extends Construct {
             inputVariables: inputVars,
           },
         },
-        modelId: props.modelId ?? "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+        modelId: props.modelId,
         inferenceConfiguration: props.inferenceConfig ? {
           text: {
             maxTokens:   props.inferenceConfig.maxTokens   ?? 2048,

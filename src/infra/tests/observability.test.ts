@@ -300,13 +300,12 @@ describe('AcceleratorObservabilityStack', () => {
       return Object.values(fns)[0];
     };
 
-    it('gets every model setting, the fallback defaulting to the judge model', () => {
+    it('gets every model setting, each from its own field', () => {
       const env = lifecycleFn().Properties.Environment.Variables;
       expect(env.BEDROCK_MODEL_ID).toBe(mockConfig.bedrockModelId);
       expect(env.JUDGE_MODEL_ID).toBe(mockConfig.judgeModelId);
-      expect(env.FALLBACK_MODEL_ID).toBe(mockConfig.judgeModelId);
-      // The judge's fallback defaults to the main model
-      expect(env.JUDGE_FALLBACK_MODEL_ID).toBe(mockConfig.bedrockModelId);
+      expect(env.FALLBACK_MODEL_ID).toBe(mockConfig.fallbackModelId);
+      expect(env.JUDGE_FALLBACK_MODEL_ID).toBe(mockConfig.judgeFallbackModelId);
       // It reads the AppConfig flags, where models can change without a deploy
       expect(env.CIRCUIT_BREAKER_FN).toBe('accelerator-circuit-breaker');
       expect(env.ALLOWED_MODEL_IDS).toBe('[]');

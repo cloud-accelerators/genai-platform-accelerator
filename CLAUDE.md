@@ -65,7 +65,7 @@ src/
 
 src/infra/config/env.example.json  Infrastructure config — copy to env.dev.json to deploy; use cases are NOT defined here
 docs/requirements.md               Requirements spec (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
-docs/architecture/adr/             ADRs 001–027
+docs/architecture/adr/             ADRs 001–028
 docs/architecture/                 Architecture overview, request and data flows, platform rules, draw.io diagrams
 ```
 
@@ -123,7 +123,7 @@ POST /query?useCaseId=policy-assistant
 - Use `logger.append_keys(request_id=..., use_case_id=...)` at the top of each handler for correlation
 - Return `success(body)` or `error(message, status_code)` from API handlers — never raw dicts
 - All boto3 clients initialised at module level (reused across warm invocations)
-- Never hardcode model IDs — always read from `os.environ["BEDROCK_MODEL_ID"]`
+- Never hardcode model IDs — always read from `os.environ["BEDROCK_MODEL_ID"]` (and the other model variables), with no fallback to another model or a model ID
 - Embed text that's stored and searched (chunks, reviewed answers) with `get_embedding(text, DOCUMENT)`; questions use the default `QUERY`. Vector stores tag each vector with `embeddingModel` and filter searches on it — keep that in any new backend
 
 ### CDK TypeScript
@@ -201,13 +201,13 @@ Key values:
 | Key | What it controls |
 |---|---|
 | `allowedModelIds` | Models use cases may choose (registry refuses others; unset = any); `resolve_models()` in utils falls back to the default models for one no longer allowed |
-| `bedrockModelId` | Primary LLM for inference |
+| `bedrockModelId` | Primary LLM for inference. Required, like the other three models: there are no default models, synth fails without them and no code falls back to a model ID |
 | `deploymentType` | `dev` or `prod` rules (missing = `prod`; anything else fails synth); never decide this from the environment name, use `isProduction(config)` |
 | `enableWafThreatRules` | WAF known bad inputs and IP reputation rule groups: optional in dev, required in production |
 | `fallbackModelId` | Retried on a failed call; called first while `bedrockModelId` keeps failing |
 | `guardrail` | Topic deny, PII handling, competitor blocking |
 | `judgeConfidenceThreshold` | Lowest judge score a use case accepts before HITL, 1–6 (the judge scores 1–5; default: 3; 6 sends every answer to review) |
-| `judgeModelId` | Cheaper model for LLM-as-Judge (default: Haiku); fallback `judgeFallbackModelId` (default: `bedrockModelId`) |
+| `judgeModelId` | Model for LLM-as-Judge, usually a cheaper one; its fallback is `judgeFallbackModelId` |
 | `logRetentionDays` | Days every log group keeps its logs (default: 90); shortening it deletes older logs |
 | `modelFailoverThreshold` | Failures of a model in 15 minutes before its fallback is called first |
 | `promptRouters` | Up to 3 named Intelligent Prompt Routing routers (Foundation creates them, or `arn`); a `simple-rag` use case chooses one as `modelId: "prompt-router:<name>"`, resolved to the ARN at runtime from SSM (`prompt_routers()` in utils), never a deployment, fallback or judge model (ADR-016) |
