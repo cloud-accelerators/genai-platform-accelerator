@@ -8,20 +8,18 @@ A failed model call surfaces as a 500 error to the user with no helpful explanat
 
 ---
 
-## Default models
+## The deployment's models
 
-| Config field | Default | Purpose |
-|---|---|---|
-| `bedrockModelId` | `eu.anthropic.claude-sonnet-4-6` | Primary inference |
-| `embeddingModelId` | `amazon.titan-embed-text-v2:0` | Embeddings (cache + ingestion) |
-| `fallbackModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | Answers when `bedrockModelId` is throttled or keeps failing |
-| `judgeFallbackModelId` | `bedrockModelId` | Judges when `judgeModelId` is throttled or keeps failing |
-| `judgeModelId` | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | LLM-as-Judge |
-| `knowledgeBaseParsingModelId` | — (Bedrock's default parser) | Parses documents for the Knowledge Base the Foundation stack creates, scanned pages included |
+| Config field | Purpose |
+|---|---|
+| `bedrockModelId` | Primary inference. Required |
+| `embeddingModelId` | Embeddings (cache + ingestion). Required |
+| `fallbackModelId` | Answers when `bedrockModelId` is throttled or keeps failing. Required |
+| `judgeFallbackModelId` | Judges when `judgeModelId` is throttled or keeps failing. Required |
+| `judgeModelId` | LLM-as-Judge. Required |
+| `knowledgeBaseParsingModelId` | Parses documents for the Knowledge Base the Foundation stack creates, scanned pages included. Optional: unset, Bedrock's default parser |
 
-The defaults are set in `src/infra/config/env.example.json`. Your deployed values are in `src/infra/config/env.<env>.json`.
-
-These defaults were checked against the Bedrock model lifecycle on **30 Sep 2026**. They are a starting point, not a guarantee. See [Model lifecycle](#model-lifecycle--models-are-retired-over-time) below.
+They're set in `src/infra/config/env.<env>.json`. The platform has no default models: `env.example.json` has a placeholder for each answer and judge model, and synth fails until you choose them ([models](../configuration.md#models)). Whichever you choose, Bedrock will retire them one day. See [Model lifecycle](#model-lifecycle--models-are-retired-over-time) below.
 
 ---
 
@@ -94,11 +92,10 @@ Every Bedrock model moves through three states:
 | **Legacy** | Scheduled for retirement, with an EOL date announced. Keeps working, but new accounts can't adopt it, and accounts that stop using it for 15 days may lose access. Part-way through, the model can enter *public extended access*, where **the provider may raise its price**. |
 | **End-of-life (EOL)** | Removed from all Regions. **Every request fails.** Nothing migrates automatically. |
 
-The legacy period is usually at least 6 months, so there is time to act, and the platform emails you when it starts ([Retirement alerts](#retirement-alerts)). When a default model is retired:
+The legacy period is usually at least 6 months, so there is time to act, and the platform emails you when it starts ([Retirement alerts](#retirement-alerts)). When one of the deployment's models is retired:
 
-- the judge fails, so answers can't be scored and HITL escalation can't be triggered;
-- failover doesn't help if the fallback (`fallbackModelId` or `judgeFallbackModelId`) has also been retired;
-- the defaults in `env.example.json` will break new deployments.
+- if it's the judge's, answers can't be scored and HITL escalation can't be triggered;
+- failover doesn't help if the fallback (`fallbackModelId` or `judgeFallbackModelId`) has also been retired.
 
 ### Retirement alerts
 
@@ -166,12 +163,11 @@ AWS also emails account contacts when a model you use enters Legacy. Make sure t
 **Planned replacement:**
 
 1. Pick a replacement from [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html). Check it has a profile for your geography (`eu.` for EU data residency) and supports the Converse API and Guardrails.
-2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds` (synth fails if a model setting isn't on it), and in `env.example.json` and `env.ci.json` so new deployments get working defaults.
+2. Update `bedrockModelId`, `judgeModelId`, `fallbackModelId` and `judgeFallbackModelId` in each `env.<env>.json`, and replace the model in `allowedModelIds` (synth fails if a model setting isn't on it). No code has a model of its own to update: every Lambda reads the models from these settings.
 3. Update per-use-case overrides: any `modelId` or `fallbackModelId` set in the use-case registry.
-4. Update the hard-coded fallbacks, used only when an environment variable is missing: the `llm-judge` handler, the example agent Lambda in `src/services/use-cases/research-assistant`, and the `AcceleratorPrompt` construct default. `grep -rn "anthropic\." src` finds them.
-5. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
+4. Enable the new model once as an admin (see [First-time model access](#first-time-model-access)), deploy, and run the golden-dataset evaluation to compare quality before and after.
 
-If you use Claude Code, the `/update-model` skill works through these steps, along with the docs that name the default models. It also adds, removes or replaces a model in `allowedModelIds`, moving the use cases on a model before it's removed, and replaces a prompt router's retiring models ([Claude Code skills](../guides/claude-code-skills.md)).
+If you use Claude Code, the `/update-model` skill works through these steps, along with the docs and examples that name the model. It also adds, removes or replaces a model in `allowedModelIds`, moving the use cases on a model before it's removed, and replaces a prompt router's retiring models ([Claude Code skills](../guides/claude-code-skills.md)).
 
 Changing `embeddingModelId` is different: it invalidates every stored vector. See [Embedding model](#embedding-model).
 

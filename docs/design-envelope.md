@@ -168,7 +168,7 @@ Costs are dominated by Bedrock inference, which grows with every question answer
 |---|---|
 | API Gateway | $3.50/million API calls |
 | Bedrock Guardrails + Comprehend | About $0.001–0.002 per answer for Guardrails, and $0.0006 per question for pre-validation |
-| Bedrock inference | Model rate × input/output tokens: about $0.01–0.02 per answer with the default Claude Sonnet 4.6, plus $0.002–0.005 for the Claude Haiku 4.5 judge. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) |
+| Bedrock inference | Model rate × input/output tokens: about $0.01–0.02 per answer with Claude Sonnet 4.6, plus $0.002–0.005 for a Claude Haiku 4.5 judge, on the models you choose. See [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) |
 | CloudWatch metrics | Some metrics carry a use case dimension, so the custom-metric charge grows with each use case |
 | DynamoDB | PAY_PER_REQUEST. Small, except semantic cache lookups: each one reads the vectors of the use case's unexpired cached answers, up to 5,000, so at high volume a busy use case's can cost hundreds of dollars a month (ADR-002 describes moving them to a vector index) |
 | Lambda | Arm64 + Graviton2 — negligible at enterprise query volumes |
@@ -177,7 +177,7 @@ Costs are dominated by Bedrock inference, which grows with every question answer
 | Semantic cache | Each hit skips the model, judge and Guardrails, so a 40% hit rate cuts those costs by about 40% |
 | VPC interface endpoints | None with `serviceNetwork: "public"`. With `"vpc"`, ~$15/month each, whatever the traffic, created only when a feature uses them: ~$45/month for the three created with the other settings at their defaults, ~$60/month in the private network modes. `"vpc"` also needs a NAT or other egress from your Landing Zone |
 
-A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` with the default models) runs roughly **$13,000–27,000/month**: about $8,000–18,000 for the answering model, $2,000–5,000 for the judge, $2,000–3,000 for Guardrails and pre-validation, up to $800–1,000 for cache lookups (if most questions are for one use case), and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to limit spending (it isn't a hard cap).
+A deployment with moderate usage (50,000 questions a day, 40% answered from the cache, `simple-rag` answered by Claude Sonnet 4.6 and judged by Claude Haiku 4.5) runs roughly **$13,000–27,000/month**: about $8,000–18,000 for the answering model, $2,000–5,000 for the judge, $2,000–3,000 for Guardrails and pre-validation, up to $800–1,000 for cache lookups (if most questions are for one use case), and a few hundred dollars for everything else. The answering model is the biggest lever: a cheaper model, a higher cache hit rate or shorter answers lower the total most. Use `globalDailyTokenBudget` to limit spending (it isn't a hard cap).
 
 ---
 

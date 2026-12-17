@@ -53,7 +53,7 @@ class TestInvokeModelFailover:
             _bedrock_response("fallback answer"),
         )
         assert result["content"] == "fallback answer"
-        assert result["modelUsed"] == "anthropic.claude-3-haiku-20240307-v1:0"
+        assert result["modelUsed"] == os.environ["FALLBACK_MODEL_ID"]
         assert client.converse.call_count == 2
         table.update_item.assert_called_once()
 
@@ -62,7 +62,7 @@ class TestInvokeModelFailover:
             _client_error("ModelNotReadyException"),
             _bedrock_response("ok"),
         )
-        assert result["modelUsed"] == "anthropic.claude-3-haiku-20240307-v1:0"
+        assert result["modelUsed"] == os.environ["FALLBACK_MODEL_ID"]
 
     def test_no_failover_on_validation_error(self):
         from utils import invoke_model

@@ -21,7 +21,7 @@ genai-platform-accelerator/
 ├── CONTRIBUTING.md                  ← How to make a change: requirements and issues, branching, code and docs rules, commits, verification gate, PRs
 ├── docs/                            ← README.md is the documentation map
 │   ├── architecture/                ← Overview, request flows, data flows, platform rules, AgentCore features, draw.io diagrams
-│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-027)
+│   │   └── adr/                     ← Architecture Decision Records (ADR-001 – ADR-028)
 │   ├── api-reference.md             ← Endpoints, response shapes, async results, idempotency
 │   ├── configuration.md             ← Full configuration reference
 │   ├── design-envelope.md           ← What the accelerator is built for, its limits and prerequisites

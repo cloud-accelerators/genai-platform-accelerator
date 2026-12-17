@@ -90,6 +90,8 @@ export class AcceleratorUseCasesStack extends cdk.Stack {
         "Today is {{date}}. Responding to: {{userName}}.",
       ].join("\n"),
       inputVariables: ["useCaseId", "date", "userName"],
+      // Only for trying the prompt in the Bedrock console: use cases answer with their own models
+      modelId: props.config.bedrockModelId,
       tags: props.tags,
     });
 

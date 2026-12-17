@@ -40,7 +40,7 @@ from utils import (
 )
 
 INBOUND_RAG_FN  = os.environ["INBOUND_RAG_FN"]
-BEDROCK_MODEL   = os.environ.get("BEDROCK_MODEL_ID", "eu.anthropic.claude-sonnet-4-6")
+BEDROCK_MODEL   = os.environ["BEDROCK_MODEL_ID"]
 RAG_TOP_K       = int(os.environ.get("RAG_TOP_K", "5"))
 # The most turns a run may take: a turn is a model call and any tools it asks for
 MAX_TURNS       = 20

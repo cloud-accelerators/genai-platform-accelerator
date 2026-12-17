@@ -30,5 +30,10 @@ for name, value in {
     "REVIEWER_GROUPS":      '["reviewers"]',
     "USER_GROUPS":          "[]",
     "PRINCIPAL_GROUPS":     "{}",
+    # The deployment's four models, which every env.<env>.json must set: no handler has a default model
+    "BEDROCK_MODEL_ID":        "test-answer-model",
+    "FALLBACK_MODEL_ID":       "test-fallback-model",
+    "JUDGE_MODEL_ID":          "test-judge-model",
+    "JUDGE_FALLBACK_MODEL_ID": "test-judge-fallback-model",
 }.items():
     os.environ.setdefault(name, value)

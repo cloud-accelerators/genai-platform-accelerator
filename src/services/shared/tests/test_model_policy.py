@@ -123,7 +123,7 @@ class TestWithinDeployedModels:
         monkeypatch.setenv("BEDROCK_MODEL_ID", "main")
         monkeypatch.setenv("FALLBACK_MODEL_ID", "main-fallback")
         monkeypatch.setenv("JUDGE_MODEL_ID", "judge")
-        monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+        monkeypatch.setenv("JUDGE_FALLBACK_MODEL_ID", "judge-fallback")
 
     def test_a_switch_to_a_deployed_model_is_kept(self):
         from utils import within_deployed_models
@@ -134,7 +134,7 @@ class TestWithinDeployedModels:
         with patch("utils.logger.warning") as warning:
             flags = within_deployed_models({"activeModel": "typo", "judgeModel": "unapproved",
                                             "judgeFallbackModel": "unapproved", "enableAI": True})
-        assert (flags["activeModel"], flags["judgeModel"], flags["judgeFallbackModel"]) == ("main", "judge", "main")
+        assert (flags["activeModel"], flags["judgeModel"], flags["judgeFallbackModel"]) == ("main", "judge", "judge-fallback")
         assert flags["enableAI"] is True
         assert warning.call_args.args[0] == "model_flag_not_deployed"
 

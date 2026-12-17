@@ -1222,7 +1222,7 @@ def test_an_agent_request_carries_its_switched_models_and_the_judges(monkeypatch
     assert sfn_input["activeModel"] == "standard-fallback"
     # The post-processor passes these on to the judge
     assert sfn_input["judgeModel"] == os.environ["JUDGE_MODEL_ID"]
-    assert sfn_input["judgeFallbackModel"] == os.environ["BEDROCK_MODEL_ID"]
+    assert sfn_input["judgeFallbackModel"] == os.environ["JUDGE_FALLBACK_MODEL_ID"]
 
 
 def test_a_pipeline_request_isnt_switched_since_each_step_chooses_its_own(monkeypatch):
@@ -1237,15 +1237,14 @@ def test_a_pipeline_request_isnt_switched_since_each_step_chooses_its_own(monkey
 
 
 @pytest.mark.parametrize(("flags", "expected"), [
-    ({}, ("env-judge", "env-main")),
+    ({}, ("env-judge", "env-judge-fallback")),
     ({"judgeModel": "judge-from-appconfig", "judgeFallbackModel": "judge-fallback-from-appconfig"},
      ("judge-from-appconfig", "judge-fallback-from-appconfig")),
 ])
 def test_the_judges_models_come_from_appconfig_else_the_deployment(monkeypatch, flags, expected):
     import handler
     monkeypatch.setenv("JUDGE_MODEL_ID", "env-judge")
-    monkeypatch.setenv("BEDROCK_MODEL_ID", "env-main")
-    monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
+    monkeypatch.setenv("JUDGE_FALLBACK_MODEL_ID", "env-judge-fallback")
     used = handler._effective_flags({"modelId": "uc-model"}, flags)
     # A use case's own model never changes the judge's
     assert (used["judgeModel"], used["judgeFallbackModel"]) == expected
@@ -1257,7 +1256,7 @@ def test_the_judge_is_sent_its_models(monkeypatch):
     handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
     judge_payload = next(p for fn, p in calls["invoked"] if fn == os.environ["LLM_JUDGE_FN"])
     assert judge_payload["judgeModel"] == os.environ["JUDGE_MODEL_ID"]
-    assert judge_payload["judgeFallbackModel"] == os.environ["BEDROCK_MODEL_ID"]
+    assert judge_payload["judgeFallbackModel"] == os.environ["JUDGE_FALLBACK_MODEL_ID"]
 
 
 def test_an_answer_that_isnt_escalated_is_kept_with_its_request_id(monkeypatch):

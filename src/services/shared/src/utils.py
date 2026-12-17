@@ -512,8 +512,7 @@ def within_deployed_models(flags: dict) -> dict:
     for flag, setting in _MODEL_FLAG_SETTINGS.items():
         model = checked.get(flag)
         if model and is_prompt_router(model):
-            replacement = os.environ.get(setting) or (
-                os.environ.get("BEDROCK_MODEL_ID", "") if flag == "judgeFallbackModel" else "")
+            replacement = os.environ[setting]
             logger.warning("model_flag_is_prompt_router", extra=dict(flag=flag, model=model, used=replacement))
             checked[flag] = replacement
     overrides = checked.get("modelOverrides")
@@ -527,8 +526,7 @@ def within_deployed_models(flags: dict) -> dict:
     for flag, setting in _MODEL_FLAG_SETTINGS.items():
         model = checked.get(flag)
         if model and model not in deployed:
-            replacement = os.environ.get(setting) or (
-                os.environ.get("BEDROCK_MODEL_ID", "") if flag == "judgeFallbackModel" else "")
+            replacement = os.environ[setting]
             logger.warning("model_flag_not_deployed", extra=dict(flag=flag, model=model, used=replacement))
             checked[flag] = replacement
     overrides = checked.get("modelOverrides")
@@ -756,9 +754,8 @@ def judge_models(flags: dict) -> tuple[str, str]:
     changed without a deploy. The circuit isn't checked here: callers check it
     (choose_models) when the judge runs.
     """
-    model = flags.get("judgeModel") or os.environ.get("JUDGE_MODEL_ID", "")
-    fallback = (flags.get("judgeFallbackModel") or os.environ.get("JUDGE_FALLBACK_MODEL_ID")
-                or os.environ["BEDROCK_MODEL_ID"])
+    model = flags.get("judgeModel") or os.environ["JUDGE_MODEL_ID"]
+    fallback = flags.get("judgeFallbackModel") or os.environ["JUDGE_FALLBACK_MODEL_ID"]
     return override_model(model, flags), override_model(fallback, flags)
 
 

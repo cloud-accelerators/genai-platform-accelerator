@@ -250,8 +250,7 @@ describe('AcceleratorKnowledgeStack', () => {
           Variables: Match.objectLike({
             COST_BUDGET_TABLE: 'accelerator-cost-budgets',
             MODEL_FAILOVER_THRESHOLD: '5',
-            // Without judgeFallbackModelId the judge falls back to the main model
-            JUDGE_FALLBACK_MODEL_ID: mockConfig.bedrockModelId,
+            JUDGE_FALLBACK_MODEL_ID: mockConfig.judgeFallbackModelId,
           }),
         },
       });

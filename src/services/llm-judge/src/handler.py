@@ -47,9 +47,9 @@ from utils import (
     vector_store_backend,
 )
 
-JUDGE_MODEL_ID        = os.environ.get("JUDGE_MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
-# Used when a request doesn't name the judge's fallback (the router sends AppConfig's)
-JUDGE_FALLBACK_MODEL_ID = os.environ.get("JUDGE_FALLBACK_MODEL_ID", "")
+# Used when a request doesn't name the judge's models (the router sends AppConfig's)
+JUDGE_MODEL_ID        = os.environ["JUDGE_MODEL_ID"]
+JUDGE_FALLBACK_MODEL_ID = os.environ["JUDGE_FALLBACK_MODEL_ID"]
 CONFIDENCE_THRESHOLD  = int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3"))
 JUDGE_GROUNDING_SOURCE = os.environ.get("JUDGE_GROUNDING_SOURCE", "retrieved-chunks")
 JUDGE_KB_ID           = os.environ.get("JUDGE_KB_ID", "")

@@ -46,11 +46,14 @@ class TestHandler:
         assert flags["enableAI"] is True
         assert flags["modelOverrides"] == {}
 
-    def test_judge_fallback_defaults_to_the_deployment_model(self, monkeypatch):
-        monkeypatch.delenv("JUDGE_FALLBACK_MODEL_ID", raising=False)
-        monkeypatch.setenv("BEDROCK_MODEL_ID", "main-model")
+    def test_each_model_flag_defaults_to_its_own_setting(self, monkeypatch):
+        """No model stands in for another: each comes from its own env.<env>.json setting."""
+        for name, value in {"BEDROCK_MODEL_ID": "main", "FALLBACK_MODEL_ID": "backup",
+                            "JUDGE_MODEL_ID": "judge", "JUDGE_FALLBACK_MODEL_ID": "judge-backup"}.items():
+            monkeypatch.setenv(name, value)
         flags = self._run(monkeypatch, {})
-        assert flags["judgeFallbackModel"] == "main-model"
+        assert [flags[f] for f in ("activeModel", "fallbackModel", "judgeModel", "judgeFallbackModel")] == [
+            "main", "backup", "judge", "judge-backup"]
 
     def test_appconfig_values_win_over_defaults(self, monkeypatch):
         monkeypatch.setenv("JUDGE_MODEL_ID", "judge")

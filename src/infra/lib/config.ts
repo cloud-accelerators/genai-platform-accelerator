@@ -164,22 +164,23 @@ export interface AcceleratorConfig {
    * Primary LLM for inference: a model ID or cross-Region inference profile ID, never
    * a prompt router (routing is chosen per `simple-rag` use case).
    * Current Claude models need an inference profile (`eu.*` keeps inference in EU Regions).
+   * Required: the platform has no default model.
    */
   bedrockModelId: string;
-  /** Model used by LLM-as-Judge. */
+  /** Model used by LLM-as-Judge. Required: the platform has no default model. */
   judgeModelId: string;
   /** Embedding model. Must be the same across all indexes; changing it invalidates the vector store. */
   embeddingModelId: string;
   /**
-   * Fallback model used when bedrockModelId is throttled or unavailable.
-   * Defaults to judgeModelId if omitted.  Must be a model already enabled in your account.
+   * Fallback model used when bedrockModelId is throttled or unavailable. Required:
+   * the platform has no default model. Must be a model already enabled in your account.
    */
-  fallbackModelId?: string;
+  fallbackModelId: string;
   /**
    * Model the judge falls back to when judgeModelId is throttled or unavailable.
-   * Defaults to bedrockModelId.
+   * Required: the platform has no default model.
    */
-  judgeFallbackModelId?: string;
+  judgeFallbackModelId: string;
   /**
    * Failed calls of a model in the last 15 minutes before its fallback is called
    * first instead. Default: 5.
@@ -560,7 +561,12 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   if (!fs.existsSync(configPath)) {
     throw new Error(`Config file not found: ${configPath}\nCopy env.example.json to env.${env}.json`);
   }
-  const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+  return checkConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")), fromAwsSetup);
+}
+
+/** Check a parsed env.<env>.json, fill in the Region and add the routers' models; throws on any setting that's wrong. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function checkConfig(config: any, fromAwsSetup = process.env.CDK_DEFAULT_REGION): AcceleratorConfig {
   config.region = resolveRegion(config.region, fromAwsSetup);
   checkNoQuotedBooleans(config);
   isProduction(config);
@@ -572,6 +578,7 @@ export function loadConfig(env: string, fromAwsSetup = process.env.CDK_DEFAULT_R
   checkSettingMaximums(config);
   capacitySettings(config);
   checkAccessSettings(config);
+  checkModelsSet(config);
   checkAllowedModels(config);
   checkPromptRouters(config);
   checkEmbeddingModel(config);
@@ -896,6 +903,33 @@ export function checkEmbeddingModel(config: Pick<AcceleratorConfig, "embeddingMo
   }
 }
 
+/** The deployment's models, which every env.<env>.json must set: the platform chooses none for you. */
+export const REQUIRED_MODEL_SETTINGS = ["bedrockModelId", "fallbackModelId", "judgeModelId", "judgeFallbackModelId"] as const;
+
+/**
+ * Throws if any of the deployment's four models is missing, empty or not a model ID, such
+ * as the placeholder env.example.json has, naming each one. There's no default model:
+ * models cost money, are retired on Bedrock's schedule and may not be allowed by your
+ * Landing Zone, so the deployer chooses them.
+ */
+export function checkModelsSet(config: Partial<Record<(typeof REQUIRED_MODEL_SETTINGS)[number], unknown>>): void {
+  const problems = REQUIRED_MODEL_SETTINGS.flatMap((name) => {
+    const value = config[name];
+    if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) {
+      return [`${name} is missing`];
+    }
+    if (typeof value !== "string" || /[\s<>]/.test(value)) {
+      return [`${name} isn't a model ID (got ${JSON.stringify(value)})`];
+    }
+    return [];
+  });
+  if (problems.length) {
+    throw new Error(`Choose the deployment's models in env.<env>.json: ${problems.join("; ")}. Each is a model ` +
+      "or inference profile ID, such as eu.anthropic.claude-sonnet-4-6, and none has a default " +
+      "(docs/configuration.md#models)");
+  }
+}
+
 /**
  * Throws if `allowedModelIds` is set but isn't a non-empty list of model IDs, or
  * leaves out one of the deployment's own models, which every use case without
@@ -910,14 +944,14 @@ export function checkAllowedModels(
     return;
   }
   if (!Array.isArray(allowed) || allowed.length === 0
-      || allowed.some((m) => typeof m !== "string" || m.trim() === "")) {
+      || allowed.some((m) => typeof m !== "string" || m.trim() === "" || /[\s<>]/.test(m))) {
     throw new Error("allowedModelIds must be a non-empty list of model IDs, or left out to allow any model");
   }
   const own: [string, string][] = [
     ["bedrockModelId", config.bedrockModelId],
-    ["fallbackModelId", fallbackModelId(config)],
+    ["fallbackModelId", config.fallbackModelId],
     ["judgeModelId", config.judgeModelId],
-    ["judgeFallbackModelId", judgeFallbackModelId(config)],
+    ["judgeFallbackModelId", config.judgeFallbackModelId],
   ];
   const missing = own.filter(([, id]) => !allowed.includes(id));
   if (missing.length) {
@@ -976,8 +1010,8 @@ const PROFILE_GEOGRAPHIES: [RegExp, string[]][] = [
  * plain model IDs and ARNs aren't checked.
  */
 export function checkModelGeography(
-  config: Pick<AcceleratorConfig, "region" | "bedrockModelId" | "fallbackModelId" | "judgeModelId"
-    | "judgeFallbackModelId" | "allowedModelIds" | "promptRouters" | "knowledgeBaseParsingModelId">,
+  config: Pick<AcceleratorConfig, "region" | "bedrockModelId" | "judgeModelId" | "allowedModelIds" | "promptRouters"
+    | "knowledgeBaseParsingModelId"> & Partial<Pick<AcceleratorConfig, "fallbackModelId" | "judgeFallbackModelId">>,
 ): void {
   const allowed = PROFILE_GEOGRAPHIES.find(([region]) => region.test(config.region))?.[1];
   if (!allowed) {
@@ -1275,18 +1309,6 @@ export function withRouterModels<T extends Pick<AcceleratorConfig, "allowedModel
     [`${PROMPT_ROUTER_PREFIX}${name}`, router.defaultModelId, router.alternateModelId, router.fallbackModelId]);
   const allowed = [...new Set([...config.allowedModelIds, ...added.filter((id): id is string => !!id)])];
   return { ...config, allowedModelIds: allowed };
-}
-
-/** The model each answer falls back to: `fallbackModelId`, or `judgeModelId` when it isn't set. */
-export function fallbackModelId(config: Pick<AcceleratorConfig, "fallbackModelId" | "judgeModelId">): string {
-  return config.fallbackModelId ?? config.judgeModelId;
-}
-
-/** The model the judge falls back to: `judgeFallbackModelId`, or `bedrockModelId` when it isn't set. */
-export function judgeFallbackModelId(
-  config: Pick<AcceleratorConfig, "judgeFallbackModelId" | "bedrockModelId">,
-): string {
-  return config.judgeFallbackModelId ?? config.bedrockModelId;
 }
 
 /**

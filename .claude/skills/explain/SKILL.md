@@ -25,7 +25,7 @@ Provide either:
 8. Runtime dispatch (models chosen first: use case's or AppConfig's, fallback first if `choose_models` finds the model's circuit open) → simple-rag runs sync; strands | managed-agent | pipeline return 202 and run in the `<appName>-agent-execution` SFN, where async-postprocessor does steps 9–13 and writes to `<appName>-async-results`
 9. Cost usage recording — atomic ADD to DynamoDB counters
 10. Conversation turn save — append user + assistant turn to DynamoDB
-11. LLM-as-Judge — the judge model (Claude Haiku by default) checks the answer against the source chunks (scores 1–5)
+11. LLM-as-Judge — the judge model (`judgeModelId`, usually a cheaper model) checks the answer against the source chunks (scores 1–5)
 12. Quality exception — if score < threshold: `<appName>-hitl-workflow` SFN → expert email → wait for task token (24h) → user email
 13. Cache write + audit log → return response
 
@@ -52,7 +52,7 @@ The router handles everything else — runtimes only retrieve + generate.
 - fixed: word windows with overlap — fastest, least coherent
 
 ### LLM-as-Judge
-- Uses judgeModelId (Claude Haiku by default — cheaper)
+- Uses judgeModelId (usually a cheaper model than bedrockModelId)
 - Structured JSON prompt: returns {score:1-5, reasoning, unsupportedClaims:[]}
 - score < judgeConfidenceThreshold (1–6, default 3; 6 sends every answer to review) → HITL escalation
 

@@ -10,7 +10,7 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { Construct } from "constructs";
 import { AcceleratorFunction } from "../constructs/accelerator-function";
-import { AcceleratorConfig, evaluationThresholds, fallbackModelId, judgeFallbackModelId, rerankSettings } from "../config";
+import { AcceleratorConfig, evaluationThresholds, rerankSettings } from "../config";
 import { POWERTOOLS_LAYER_ARN } from "../powertools-layer";
 import { serviceCode } from "../service-code";
 import { sharedUtilsLayer } from "../shared-utils-layer";
@@ -336,9 +336,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         // The deployment's settings, which use cases without their own get, as
         // the router gives them; the AppConfig flags override the models
         BEDROCK_MODEL_ID:    config.bedrockModelId,
-        FALLBACK_MODEL_ID:   fallbackModelId(config),
+        FALLBACK_MODEL_ID:   config.fallbackModelId,
         JUDGE_MODEL_ID:      config.judgeModelId,
-        JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
+        JUDGE_FALLBACK_MODEL_ID: config.judgeFallbackModelId,
         ALLOWED_MODEL_IDS:   JSON.stringify(config.allowedModelIds ?? []),
         MODEL_FAILOVER_THRESHOLD: String(config.modelFailoverThreshold ?? 5),
         // Not GUARDRAIL_ID, which invoke_model would apply to the judge's calls too
@@ -449,8 +449,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       environment: {
         BEDROCK_MODEL_ID:        config.bedrockModelId,
         JUDGE_MODEL_ID:          config.judgeModelId,
-        FALLBACK_MODEL_ID:       fallbackModelId(config),
-        JUDGE_FALLBACK_MODEL_ID: judgeFallbackModelId(config),
+        FALLBACK_MODEL_ID:       config.fallbackModelId,
+        JUDGE_FALLBACK_MODEL_ID: config.judgeFallbackModelId,
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
         // Unset with Bedrock's default parser, which needs no model
         KNOWLEDGE_BASE_PARSING_MODEL_ID: config.knowledgeBaseParsingModelId ?? "",

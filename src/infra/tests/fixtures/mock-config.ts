@@ -15,6 +15,8 @@ export const mockConfig: AcceleratorConfig = {
 
   bedrockModelId: 'anthropic.claude-3-sonnet-20240229-v1:0',
   judgeModelId: 'anthropic.claude-3-haiku-20240307-v1:0',
+  fallbackModelId: 'amazon.nova-lite-v1:0',
+  judgeFallbackModelId: 'amazon.nova-pro-v1:0',
   embeddingModelId: 'amazon.titan-embed-text-v1',
 
   similarityThreshold: 0.92,

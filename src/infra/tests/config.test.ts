@@ -1,10 +1,18 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkModelGeography, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, fallbackModelId, isProduction, judgeFallbackModelId, kmsEncryptionKey, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
+import { accessSettings, appName, capacitySettings, checkAccessSettings, checkAllowedModels, checkConfig, checkEmbeddingModel, checkEvaluationMode, checkKnowledgeBaseParsing, checkModelGeography, checkModelsSet, checkGatewaySettings, checkNoQuotedBooleans, mcpHeaderSecrets, checkRemovedSettings, checkSettingMaximums, wafThreatRulesEnabled, evaluationThresholds, isProduction, kmsEncryptionKey, loadConfig, logRetentionDays, managedAgentSettings, rerankSettings, rerankWarnings, resolveRegion, serviceNetwork, stackTags, strandsMaxTurns } from '../lib/config';
 import { lambdaNetwork } from '../lib/lambda-network';
 import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 
+
+/** env.example.json with its model placeholders filled in, as a deployer would, checked as loadConfig checks it. */
+function exampleConfig(region: string) {
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '../config/env.example.json'), 'utf-8'));
+  const model = 'eu.anthropic.claude-sonnet-4-6';
+  return checkConfig({ ...raw, bedrockModelId: model, fallbackModelId: model, judgeModelId: model,
+    judgeFallbackModelId: model, allowedModelIds: [model] }, region);
+}
 describe('region', () => {
   it("uses the config file's region over the AWS setup's", () => {
     expect(resolveRegion('eu-west-1', 'eu-west-2')).toBe('eu-west-1');
@@ -19,7 +27,7 @@ describe('region', () => {
   });
 
   it('leaves the example config to the AWS setup', () => {
-    expect(loadConfig('example', 'eu-west-3').region).toBe('eu-west-3');
+    expect(exampleConfig('eu-west-3').region).toBe('eu-west-3');
   });
 });
 
@@ -65,7 +73,7 @@ describe('isProduction', () => {
   });
 
   it('is prod in the example config', () => {
-    expect(loadConfig('example', 'eu-west-1').deploymentType).toBe('prod');
+    expect(exampleConfig('eu-west-1').deploymentType).toBe('prod');
   });
 });
 
@@ -191,7 +199,7 @@ describe('checkEvaluationMode', () => {
 });
 
 describe('checkAllowedModels', () => {
-  const models = { bedrockModelId: 'main', judgeModelId: 'judge' };
+  const models = { bedrockModelId: 'main', judgeModelId: 'judge', fallbackModelId: 'main', judgeFallbackModelId: 'judge' };
 
   it('allows any model when unset', () => {
     expect(() => checkAllowedModels(models)).not.toThrow();
@@ -265,7 +273,7 @@ describe('checkModelGeography', () => {
   });
 
   it('runs when the config is loaded', () => {
-    expect(() => loadConfig('example', 'us-east-1')).toThrow(/inference profiles for another geography/);
+    expect(() => exampleConfig('us-east-1')).toThrow(/inference profiles for another geography/);
   });
 });
 
@@ -304,17 +312,34 @@ describe('checkKnowledgeBaseParsing', () => {
   });
 });
 
-describe('fallback models', () => {
-  const models = { bedrockModelId: 'main', judgeModelId: 'judge' };
+describe('checkModelsSet', () => {
+  const models = { bedrockModelId: 'main', fallbackModelId: 'backup', judgeModelId: 'judge', judgeFallbackModelId: 'judge-backup' };
 
-  it('falls back to the judge model for answers, and to the main model for the judge', () => {
-    expect(fallbackModelId(models)).toBe('judge');
-    expect(judgeFallbackModelId(models)).toBe('main');
+  it('accepts all four models', () => {
+    expect(() => checkModelsSet(models)).not.toThrow();
   });
 
-  it('uses the configured fallbacks when set', () => {
-    expect(fallbackModelId({ ...models, fallbackModelId: 'answer-backup' })).toBe('answer-backup');
-    expect(judgeFallbackModelId({ ...models, judgeFallbackModelId: 'judge-backup' })).toBe('judge-backup');
+  it.each(['bedrockModelId', 'fallbackModelId', 'judgeModelId', 'judgeFallbackModelId'] as const)(
+    'refuses a config without %s, since no model is chosen for you', (name) => {
+      const { [name]: _left, ...rest } = models;
+      expect(() => checkModelsSet(rest)).toThrow(new RegExp(`${name} is missing`));
+    });
+
+  it('names every missing model at once', () => {
+    expect(() => checkModelsSet({ bedrockModelId: 'main', judgeModelId: ' ' }))
+      .toThrow(/fallbackModelId is missing; judgeModelId is missing; judgeFallbackModelId is missing/);
+  });
+
+  it('refuses env.example.json as it is, naming the four models to choose', () => {
+    expect(() => loadConfig('example', 'eu-west-1')).toThrow(new RegExp(
+      ['bedrockModelId', 'fallbackModelId', 'judgeModelId', 'judgeFallbackModelId']
+        .map((name) => `${name} isn't a model ID`).join('.*')));
+  });
+
+  it("refuses the example's placeholder and anything that isn't a model ID", () => {
+    expect(() => checkModelsSet({ ...models, bedrockModelId: '<choose a model>' }))
+      .toThrow(/bedrockModelId isn't a model ID/);
+    expect(() => checkModelsSet({ ...models, judgeModelId: 42 })).toThrow(/judgeModelId isn't a model ID/);
   });
 });
 

@@ -12,6 +12,7 @@ ENV = {
     "BEDROCK_MODEL_ID":        "eu.anthropic.claude-sonnet-4-6",
     "JUDGE_MODEL_ID":          "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     "FALLBACK_MODEL_ID":       "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "JUDGE_FALLBACK_MODEL_ID": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     "EMBEDDING_MODEL_ID":      "amazon.titan-embed-text-v2:0",
     "USE_CASE_REGISTRY_TABLE": "accelerator-use-case-registry",
     "ALERT_TOPIC_ARN":         "arn:aws:sns:eu-west-2:123456789012:accelerator-alerts",
@@ -99,7 +100,7 @@ def _legacy(days_left, legacy_days_ago=30):
 def test_checks_each_configured_model_once_with_every_setting_that_uses_it(run):
     result, _ = run()
     used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
-    assert used["eu.anthropic.claude-haiku-4-5-20251001-v1:0"] == ["judgeModelId", "fallbackModelId"]
+    assert used["eu.anthropic.claude-haiku-4-5-20251001-v1:0"] == ["judgeModelId", "fallbackModelId", "judgeFallbackModelId"]
     assert used["amazon.titan-embed-text-v2:0"] == ["embeddingModelId"]
     assert len(used) == 3
 
