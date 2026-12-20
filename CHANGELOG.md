@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.11.0...v0.12.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* a config that leaves out fallbackModelId or judgeFallbackModelId now fails synth. Set them to the models the deployment was already using if nothing should change: judgeModelId for fallbackModelId and bedrockModelId for judgeFallbackModelId.
+
+### Features
+
+* encrypt buckets, tables and queues with a chosen KMS key ([#724](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/724)) ([242ed24](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/242ed24a646ad9cf0f2feddc6aa8fb23321c25ca))
+* encrypt logs, topics and workflow state with the chosen key ([#726](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/726)) ([10496d4](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/10496d4e0c1451724c54c8076347e34458cf13fe))
+* encrypt the vector stores and AgentCore Memory with the chosen key ([#725](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/725)) ([8fabc0c](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/8fabc0c00321f21164ffa86e59c17a3982f9f566))
+* require all four models, with no built-in defaults ([#730](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/730)) ([d828993](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/d828993f8f8fb004accd52204269b216d62dbdd5)), closes [#729](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/729)
+
+
+### Bug Fixes
+
+* **examples:** never give a booked seat in an extra-legroom row ([#735](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/735)) ([4425fef](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/4425fef0f11da7de8682aca04c02d183e7a80d69)), closes [#733](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/733)
+* **orchestration:** stop the harness creating metrics per request ([#718](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/718)) ([b9a3378](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/b9a337833f6878e61ba253baaff28561e4300907)), closes [#717](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/717)
+* show the teardown's progress as it runs when piped to tee ([#728](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/728)) ([cc366e3](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/cc366e37047f91a964fcbbf950e0c8b6c2eeb3e4))
+* stop tracking the .venv symlink a worktree added ([#727](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/727)) ([018e38d](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/018e38dbc0a966a9e6bb4d429c9e576caab19e1e))
+
 ## [0.11.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.10.0...v0.11.0) (2026-12-15)
 
 
