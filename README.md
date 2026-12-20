@@ -109,7 +109,7 @@ Every AWS service call is authenticated by the Lambdas' IAM roles, so the platfo
 [Getting started](docs/getting-started.md) has every step and command. In short, for a dev account:
 
 1. **Check the prerequisites:** an AWS account, Node.js 20.11+, Python 3.12 or 3.13, the AWS CLI, Docker, and Bedrock model access in the account.
-2. **Clone, configure and install:** copy `env.example.json` to `env.dev.json`, fill in the two email addresses and set `deploymentType` to `"dev"`. The example's models are `eu.*` inference profiles, so outside the EU, change their prefix. Then run `npm ci` and set up a Python virtual environment.
+2. **Clone, configure and install:** copy `env.example.json` to `env.dev.json`, fill in the two email addresses, replace the four `<choose …>` model placeholders (there are no default models) and set `deploymentType` to `"dev"`. Then run `npm ci` and set up a Python virtual environment.
 3. **Bootstrap CDK** in the account and Region.
 4. **Deploy everything:** the example tools first, then the rest with `cdk deploy --all`, about 30 minutes in all.
 5. **Run the system tests,** about $1–1.50 in model calls, then ask the example use cases questions.
