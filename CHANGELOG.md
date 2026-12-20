@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.0...v0.12.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** bump semver ([#738](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/738)) ([39c66bf](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/39c66bfd704dbd9ea1aec37395c839ae0919820a))
+
 ## [0.12.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.11.0...v0.12.0) (2026-12-20)
 
 
