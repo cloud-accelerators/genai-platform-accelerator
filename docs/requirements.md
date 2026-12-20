@@ -222,7 +222,7 @@ This document sets what's needed and how important it is, not the order the work
 | [NFR&#8209;12](#nfr-12-data-residency) | Data residency | security | Medium | Partial |
 | [NFR&#8209;13](#nfr-13-repeatable-deployment) | Repeatable deployment | infra | High | Done |
 | [NFR&#8209;14](#nfr-14-testable-without-aws) | Testable without AWS | development | High | Done |
-| [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | development | High | Partial |
+| [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | development | High | Done |
 | [NFR&#8209;16](#nfr-16-supply-chain-checks) | Supply-chain checks | development | High | Done |
 | [NFR&#8209;17](#nfr-17-decisions-documented) | Decisions documented | quality | Medium | Partial |
 | [NFR&#8209;18](#nfr-18-docs-in-sync) | Docs in sync | quality | Medium | Done |
@@ -2316,14 +2316,14 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-15 Verification gate
 
-**Priority:** High · **Status:** Partial · **Area:** development
+**Priority:** High · **Status:** Done · **Area:** development
 
 **Description:** Must pass the verification gate before any change lands.
 
 **Acceptance criteria:**
 
 - [x] Type-check, lint, unit tests and security checks run in the pre-push hook, and the CDK tests build every stack
-- [ ] GitHub requires CI (FR-42) to pass before a pull request merges, which it allows only once the repository is public
+- [x] GitHub requires CI (FR-42) to pass before a pull request merges: a ruleset on `main` requires the `gate` and PR title checks, with no bypass
 
 **Why:** A problem caught before merge costs far less than one found in a deployment.
 
