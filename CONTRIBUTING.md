@@ -245,7 +245,7 @@ fix(deps): upgrade aws-cdk to 2.170.0
 
 ## Verification gate
 
-Run before every push. The pre-push hook runs it for you, and [CI](docs/guides/maintaining.md#cicd-pipeline) runs the same checks on every pull request when it's switched on.
+Run before every push. The pre-push hook runs it for you, and [CI](docs/guides/maintaining.md#cicd-pipeline) runs the same checks on every pull request. `main` won't merge a pull request until they pass.
 
 1. TypeScript type-check (CDK stacks):
 
@@ -348,7 +348,7 @@ Your results help, but they don't replace the maintainer's review. A maintainer 
 ## Pull request process
 
 1. **Open a PR** from your branch (or your fork's branch) into `main`. If it changes what's deployed, test it in your own AWS account first ([testing in AWS](#testing-in-aws))
-2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](docs/guides/maintaining.md#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. While the repository is private, a failed check doesn't disable the merge button, so don't merge until it passes
+2. **PR title** must match the commit subject format: `type(scope): subject`. It becomes the squash commit and decides the next release (see [Releases](docs/guides/maintaining.md#releases)); the `pr-title` check enforces the format. If it fails, edit the title on the PR page and the check re-runs by itself, with no new commit needed. The merge button stays disabled until it passes
 3. **PR description** starts from the [template](.github/pull_request_template.md) GitHub fills in. Its first line says which issue the PR closes (`Closes #n`, or `No issue:` and the reason), so a reader sees it before anything else, and it ticks the box once `docs/requirements.md` is up to date (see [Requirements and issues](#requirements-and-issues)). It must include:
    - `## What changed` — narrative of what was built and why, including any real gotchas or design decisions found along the way (not just a list of touched files)
    - `## Why` — motivation, tied to an ADR or architecture decision where applicable

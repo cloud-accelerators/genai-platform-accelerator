@@ -72,14 +72,14 @@ Leave FR blank for work that doesn't deliver or test a requirement, such as a pu
 
 Deploys aren't automated: maintainers deploy from their own machine ([Deploying](#deploying)).
 
-Once the repository is public, GitHub's own code scanning (CodeQL) and secret scanning are switched on as an extra layer; they need a paid add-on on private repositories.
+GitHub's own code scanning (CodeQL, default setup) and secret scanning with push protection are also on, as an extra layer.
 
 ### CI
 
 `ci.yml` runs the [verification gate](../../CONTRIBUTING.md#verification-gate) on GitHub's Linux runners, as one job, `gate`: the PR shows the check as **CI / gate**. It needs no AWS access or secrets, and runs the PR's code with a read-only token.
 
-- **Switching it on and off:** the repository variable `CI_ENABLED` (**Settings** → **Secrets and variables** → **Actions** → **Variables**). `true` runs the job; any other value, or no variable, skips it, and the check shows as skipped. A private repository on GitHub's Free plan has 2,000 Actions minutes a month, so CI can be switched off while the repository is private; once it's public, minutes are free and it stays on
-- **Merging:** GitHub can only require a check to pass before merging on a public repository (or a paid plan). Until then, check that **CI / gate** passed before merging. When CI is off, run the gate locally on any branch you didn't push yourself, such as Dependabot's
+- **Keep it on:** the repository variable `CI_ENABLED` (**Settings** → **Secrets and variables** → **Actions** → **Variables**) must stay `true`. Any other value, or no variable, skips the job, and GitHub counts a skipped check as passed, so every PR could then be merged
+- **Merging:** a ruleset on `main` (**Settings** → **Rules** → **Rulesets**) requires a pull request, and the `gate` and `Check PR title` checks to pass, with no bypass, not even for admins; it also blocks force pushes and deleting `main`. Branches needn't be up to date with `main` first. If either job is renamed, change the ruleset too, or every PR waits for a check that never reports
 - **Each step runs only when the PR changes what it checks.** A change to any other file, such as the workflow, the hook or a root config file, runs every step. A PR that only changes `docs/**` or `*.md` files runs just the spec checks, in seconds:
 
 | Step | Runs when the PR changes |
