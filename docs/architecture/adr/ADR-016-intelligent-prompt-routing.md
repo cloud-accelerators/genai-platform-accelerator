@@ -7,6 +7,8 @@
 
 > **Superseded in part.** The original decision below (a router ARN as `bedrockModelId`, the routed model read from a response header, the `PromptRoutingResolved` metric) no longer holds. Routers are now defined in `promptRouters` and chosen per `simple-rag` use case, the routed model comes from the Converse trace, and `PromptRouterCalls` replaces the metric: see the updates of 21 Nov 2026 and 23 Nov 2026 at the end.
 
+> **Updated 20 Dec 2026.** The platform no longer has default models: since 17 Dec 2026 the deployer sets all four in `env.<env>.json`, and synth fails until they do ([ADR-028](ADR-028-no-default-models.md)). Where an update below says "the Accelerator's default models", read Claude Sonnet 4.6 and Haiku 4.5, the models the docs use as examples. A router's `defaultModelId` is unaffected: it's the router's own baseline model, set in `promptRouters`.
+
 ---
 
 ## Context
