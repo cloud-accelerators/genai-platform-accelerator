@@ -1369,7 +1369,7 @@ This document sets what's needed and how important it is, not the order the work
 - [ ] A scanned document is read with Textract, as ingestion reads scans (FR-9)
 - [ ] A question that comes with a file skips the semantic cache, and the file is never added to the use case's knowledge
 
-**Why:** Many questions come with a screenshot, photo or form, or with a document to check or summarise, such as an invoice, an application or a contract. The default model accepts images and documents.
+**Why:** Many questions come with a screenshot, photo or form, or with a document to check or summarise, such as an invoice, an application or a contract. Current models such as Claude Sonnet 4.6 accept images and documents.
 
 ### FR-82 Multi-page scanned PDFs
 

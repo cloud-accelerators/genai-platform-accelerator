@@ -5,6 +5,8 @@
 **Deciders:** Platform Engineering  
 **Requirement:** FR-49 in the [requirements](../../requirements.md)
 
+> **Updated 20 Dec 2026.** The platform no longer has default models: since 17 Dec 2026 the deployer sets all four in `env.<env>.json`, and synth fails until they do ([ADR-028](ADR-028-no-default-models.md)). Where point 1 compares the rerank Region with "the default models", read the EU inference profiles the docs use as examples. Reranking never had a default model: with none set, nothing is reranked.
+
 ---
 
 ## Context
