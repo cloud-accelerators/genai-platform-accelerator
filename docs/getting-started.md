@@ -39,7 +39,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | Field | What to put |
 |---|---|
 | `alarmEmailAddress` | Where platform alerts go |
-| `allowedModelIds`, `bedrockModelId`, `fallbackModelId`, `judgeFallbackModelId`, `judgeModelId` | The models the deployment calls. There are no defaults, so you must set all five: see [Choose your models](#choose-your-models) below |
+| `allowedModelIds`, `bedrockModelId`, `fallbackModelId`, `judgeFallbackModelId`, `judgeModelId` | The models the deployment calls. There are no defaults, so replace every placeholder: see [Choose your models](#choose-your-models) below |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](configuration.md#infrastructure)) |
@@ -70,7 +70,7 @@ For a first try in an EU Region, you can use these:
 ]
 ```
 
-`bedrockModelId` writes the answers and `judgeModelId` checks them, so a smaller, cheaper model is usually enough for the judge. Each has a fallback for when it's unavailable. `allowedModelIds` must include every model you set in the other four fields. Leave `embeddingModelId` as it is.
+`bedrockModelId` writes the answers and `judgeModelId` checks them, so a smaller, cheaper model is usually enough for the judge. Each has a fallback for when it's unavailable. `allowedModelIds` lists the models use cases may choose, and must include the four above; delete it to allow any model. Leave `embeddingModelId` as it is.
 
 An `eu.` ID works only in EU Regions. Elsewhere, use your geography's prefix, such as `us.` or `apac.`, or `global.`, which can route worldwide ([models outside the EU](configuration.md#models-outside-the-eu)). To list the inference profile IDs your Region offers, signed in to AWS for the target account:
 
