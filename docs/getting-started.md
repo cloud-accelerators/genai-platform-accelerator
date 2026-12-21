@@ -39,7 +39,7 @@ Open `env.dev.json` and fill in the infrastructure config:
 | Field | What to put |
 |---|---|
 | `alarmEmailAddress` | Where platform alerts go |
-| `allowedModelIds`, `bedrockModelId`, `fallbackModelId`, `judgeFallbackModelId`, `judgeModelId` | The models the deployment calls: there are no defaults, so replace each `<choose …>` placeholder with a model or inference profile ID enabled in your account, such as `eu.anthropic.claude-sonnet-4-6` to answer and `eu.anthropic.claude-haiku-4-5-20251001-v1:0` to judge, and list all four in `allowedModelIds`. Synth stops, naming each one, until they're set. An `eu.` profile works only in EU Regions: elsewhere use your geography's prefix, such as `us.` or `apac.`, or `global.` ([models](configuration.md#models), [models outside the EU](configuration.md#models-outside-the-eu)) |
+| `allowedModelIds`, `bedrockModelId`, `fallbackModelId`, `judgeFallbackModelId`, `judgeModelId` | The models the deployment calls. There are no defaults, so you must set all five: see [Choose your models](#choose-your-models) below |
 | `appName` | *(optional, default `genai-accelerator`)* The deployment's name: every resource name starts with it. Choose it before the first deploy; changing it later means a teardown and redeploy |
 | `authMode` | `cognito` (default), `oidc`, `iam`, or `api-key` |
 | `deploymentType` | Change `"prod"` to `"dev"` for a dev account ([route A](#route-a-everything-in-a-dev-account)). Anything else keeps `"prod"`, with its stricter rules, including a test environment that mirrors production. The environment's name doesn't matter ([infrastructure](configuration.md#infrastructure)) |
@@ -52,6 +52,33 @@ Open `env.dev.json` and fill in the infrastructure config:
 | `vpcId`, `vpcCidrBlock`, `privateSubnetIds`, `availabilityZones`, `privateSubnetRouteTableIds` | With `"vpc"` only (remove the leading `_` from each): your Landing Zone VPC and its CIDR block, and at least two private subnets with their Availability Zones and route tables ([how to find them](configuration.md#infrastructure)) |
 
 `env.dev.json` holds infrastructure config only, and is in `.gitignore` — don't commit it. Use cases aren't defined here; they're registered at runtime via the `/registry` API (step 6). Every field is in the [configuration reference](configuration.md). The example tools' two fields, `agentcoreGatewayId` and `mcpServers`, come later, from the ExampleTools stack's outputs ([route A](#route-a-everything-in-a-dev-account), or step 9). Commands in the docs take your deployment's names from this file (step 3); in the text, `<appName>` stands for your `appName`.
+
+### Choose your models
+
+The platform has no default models: they cost money, Bedrock retires them, and which ones you can use depends on your account and Region. Replace every `<choose …>` placeholder in `env.dev.json` before you go on. Until you do, every `cdk` command in these steps stops with an error, including the bootstrap in step 4.
+
+For a first try in an EU Region, you can use these:
+
+```json
+"bedrockModelId": "eu.anthropic.claude-sonnet-4-6",
+"judgeModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+"fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+"judgeFallbackModelId": "eu.anthropic.claude-sonnet-4-6",
+"allowedModelIds": [
+  "eu.anthropic.claude-sonnet-4-6",
+  "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+]
+```
+
+`bedrockModelId` writes the answers and `judgeModelId` checks them, so a smaller, cheaper model is usually enough for the judge. Each has a fallback for when it's unavailable. `allowedModelIds` must include every model you set in the other four fields. Leave `embeddingModelId` as it is.
+
+An `eu.` ID works only in EU Regions. Elsewhere, use your geography's prefix, such as `us.` or `apac.`, or `global.`, which can route worldwide ([models outside the EU](configuration.md#models-outside-the-eu)). To list the inference profile IDs your Region offers, signed in to AWS for the target account:
+
+```bash
+aws bedrock list-inference-profiles --type-equals SYSTEM_DEFINED --query "inferenceProfileSummaries[?status=='ACTIVE'].[inferenceProfileId]" --output text
+```
+
+It uses the Region from your AWS setup, so add `--region` if you set `region` in `env.dev.json`. The list shows what the Region offers, not what your account can call: check that each model you choose is enabled in your account ([first-time model access](runbooks/bedrock-model-access.md#first-time-model-access)). [Models](configuration.md#models) covers each setting in full.
 
 ## 3. Install dependencies
 
@@ -78,6 +105,8 @@ It sets `ENV`, `REGION`, `ACCOUNT`, `APP` (your `appName`, so `${APP}-metrics` i
 Every later command in these docs runs this way: from the repository root, with the virtual environment active (`source .venv/bin/activate`) and these variables set. A new terminal, such as one opened while a deploy runs, needs both again. Without the virtual environment, `pytest` and the scripts can run from another Python install and fail with errors such as `No module named 'pyotp'`.
 
 ## 4. Bootstrap CDK (first time only)
+
+Bootstrap reads `env.dev.json`, so it fails with "Choose the deployment's models" if any model isn't set ([choose your models](#choose-your-models)).
 
 ```bash
 (cd src/infra && npx cdk bootstrap aws://${ACCOUNT}/${REGION})

@@ -51,7 +51,7 @@ This repository doesn't deploy anything to your accounts. You deploy a release y
 
 ### Your configuration
 
-Copy `src/infra/config/env.example.json` to `env.<env>.json`, named after the environment (`env.dev.json` for `dev`), and fill it in ([Getting started, step 2](../getting-started.md#2-configure-your-environment)). Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
+Copy `src/infra/config/env.example.json` to `env.<env>.json`, named after the environment (`env.dev.json` for `dev`), and fill it in ([Getting started, step 2](../getting-started.md#2-configure-your-environment)). [Choose your models](../getting-started.md#choose-your-models): there are no defaults, and every `cdk` command, including bootstrap, fails until they're set. Set `deploymentType` to `"dev"` for a dev account. Keep `"prod"` for production, and for a test environment that mirrors it: the environment's name doesn't choose the rules ([which to use](../configuration.md#one-account-per-environment)). Every field is in the [configuration reference](../configuration.md). The file is in `.gitignore`; don't commit it.
 
 ### Set up the variables
 
