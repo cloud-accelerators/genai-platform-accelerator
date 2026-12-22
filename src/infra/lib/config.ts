@@ -1248,6 +1248,10 @@ function checkModelPair(where: string, router: Record<string, unknown>): void {
     if (typeof id !== "string" || id.trim() === "") {
       throw new Error(`${where}.${field} is required: the router chooses between two models`);
     }
+    if (/[\s<>]/.test(id)) {
+      throw new Error(`${where}.${field} isn't a model ID: replace the <choose ...> placeholder from ` +
+        `env.example.json with a model or inference profile ID. Got ${JSON.stringify(id)}`);
+    }
     if (id.startsWith("arn:") || isPromptRouter(id)) {
       throw new Error(`${where}.${field} must be a model or inference profile ID, not an ARN. Got ${id}`);
     }

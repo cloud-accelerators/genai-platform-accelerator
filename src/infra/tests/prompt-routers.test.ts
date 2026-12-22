@@ -51,6 +51,13 @@ describe('checkPromptRouters', () => {
       .toThrow(/not an ARN/);
   });
 
+  it('refuses the placeholders env.example.json has', () => {
+    expect(check({ nova: { ...NOVA, defaultModelId: "<choose the router's default model>" } }))
+      .toThrow(/defaultModelId isn't a model ID: replace the <choose/);
+    expect(check({ existing: { arn: '<choose the ARN of an existing prompt router>' } }))
+      .toThrow(/arn must be the ARN of a prompt router/);
+  });
+
   // Bedrock takes a percentage in steps of 5: 0.5 is refused, as found on dev
   it.each([0.5, 52, -5, 105, '50', undefined])('refuses a responseQualityDifference of %p', (value) => {
     expect(check({ nova: { ...NOVA, responseQualityDifference: value } })).toThrow(/0 to 100 in steps of 5/);

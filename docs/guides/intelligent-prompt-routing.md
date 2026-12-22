@@ -50,13 +50,13 @@ Each routed request costs **$1.00 per 1,000 requests** on top of the tokens of w
 
 ## Step 1: Define the router
 
-Add `promptRouters` to `env.<env>.json`. Each entry is keyed by a name (1–20 lowercase letters, numbers and hyphens) and is one of two kinds.
+`env.example.json` has the setting as `_promptRouters`, which the stacks ignore, with one router of each kind and a `<choose …>` placeholder for each model and ARN. In `env.<env>.json`, rename it to `promptRouters`, keep the kind you need, replace its placeholders and delete the other. Each entry is keyed by a name (1–20 lowercase letters, numbers and hyphens), and you can rename it. Synth fails while a placeholder is left in `promptRouters`.
 
-**Created by the platform**, from two models of the same provider:
+**Created by the platform**, from two models of the same provider. For a first try in an EU Region where routing is offered, such as eu-west-1, you can use these:
 
 ```json
 "promptRouters": {
-  "nova-saver": {
+  "cost-saver": {
     "defaultModelId": "eu.amazon.nova-lite-v1:0",
     "alternateModelId": "eu.amazon.nova-pro-v1:0",
     "responseQualityDifference": 50,
@@ -70,19 +70,17 @@ Add `promptRouters` to `env.<env>.json`. Each entry is keyed by a name (1–20 l
 - `responseQualityDifference`: how much better, **in percent, from 0 to 100 in steps of 5**, the alternate model's answer must be expected to be before the router chooses it. Higher keeps more questions on the default model. Bedrock refuses other values, such as 0.5.
 - `fallbackModelId` (optional): the plain model tried when the router fails, for use cases on this router without their own.
 
+An `eu.` ID works only in EU Regions. Elsewhere, use your geography's prefix, such as `us.` ([models outside the EU](../configuration.md#models-outside-the-eu)), and check the pair is in AWS's [supported models table](#check-model-and-region-support-first) for your Region.
+
 Every setting of a router is fixed once it's created, so changing any of them replaces the router on the next Foundation deploy. Its name includes a hash of its settings, so the new one doesn't clash with the old. Use cases keep working, because they name the router, not its ARN.
 
 **Brought by ARN**, a router that already exists in the deployment's account and Region, such as one of AWS's ready-made routers:
 
 ```json
 "promptRouters": {
-  "nova-default": { "arn": "arn:aws:bedrock:eu-west-1:123456789012:default-prompt-router/amazon.nova:1" }
+  "existing-router": { "arn": "<the router's ARN>" }
 }
 ```
-
-Foundation reads the router's models when it deploys, so a router that doesn't exist fails the deploy.
-
-Up to three routers can be defined: for example the same pair twice, with different `responseQualityDifference`, for cost-sensitive and quality-sensitive use cases.
 
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
@@ -90,6 +88,16 @@ Set these once per terminal, from the repository root in the virtual environment
 export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
+
+To list AWS's ready-made routers in your Region with their ARNs, signed in to AWS for the target account (`--type custom` lists routers your account created instead):
+
+```bash
+aws bedrock list-prompt-routers --type default --query "promptRouterSummaries[].[promptRouterName,promptRouterArn]" --output text
+```
+
+Foundation reads the router's models when it deploys, so a router that doesn't exist fails the deploy. With `allowedModelIds` set, list the router's models there too.
+
+Up to three routers can be defined: for example the same pair twice, with different `responseQualityDifference`, for cost-sensitive and quality-sensitive use cases.
 
 Then deploy the Foundation stack, and the stacks that read the routers or allow their models (Knowledge, Orchestration and Observability), by name:
 
@@ -121,7 +129,7 @@ Or with the API, setting the use case's `modelId` to `prompt-router:<name>`. No 
 curl -X PUT "https://${API}/registry/my-use-case" \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"modelId": "prompt-router:nova-saver"}'
+  -d '{"modelId": "prompt-router:cost-saver"}'
 ```
 
 The registry refuses a router name that isn't configured or is switched off, a router ARN, a router as `fallbackModelId`, a router for a runtime other than `simple-rag`, and a change of runtime while the use case is on a router (choose a plain model in the same change).
@@ -143,7 +151,7 @@ Each routed call writes a structured log event in the `<appName>-runtime-simple-
 ```json
 {
   "message": "prompt_routing_resolved",
-  "router": "nova-saver",
+  "router": "cost-saver",
   "requested": "arn:aws:bedrock:eu-west-1:123456789012:prompt-router/abc123example",
   "invoked": "eu.amazon.nova-lite-v1:0"
 }
@@ -211,7 +219,7 @@ Removing a router from `promptRouters` doesn't stop its use cases answering: eac
    ```bash
    eval "$(python src/scripts/accelerator_config.py dev --shell)"
    aws dynamodb scan --table-name ${APP}-use-case-registry \
-     --filter-expression "modelId = :m" --expression-attribute-values '{":m": {"S": "prompt-router:nova-saver"}}' \
+     --filter-expression "modelId = :m" --expression-attribute-values '{":m": {"S": "prompt-router:cost-saver"}}' \
      --query 'Items[].useCaseId.S' --output text
    ```
 

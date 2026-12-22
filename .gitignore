@@ -22,9 +22,9 @@ build/
 *.tsbuildinfo
 
 # Environment / secrets — NEVER commit these
-src/infra/config/env.dev.json
-src/infra/config/env.prod.json
-src/infra/config/env.staging.json
+src/infra/config/env.*.json
+!src/infra/config/env.example.json
+!src/infra/config/env.ci.json
 .env
 .env.*
 !.env.example
