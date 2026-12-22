@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.1...v0.12.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **config:** use placeholders for the example prompt routers ([#746](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/746)) ([be66e27](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/be66e27723e46ccd6569860dc7a6477322baa5ab))
+
 ## [0.12.1](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.0...v0.12.1) (2026-12-20)
 
 
