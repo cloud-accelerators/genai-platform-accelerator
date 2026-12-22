@@ -2,7 +2,7 @@
 
 What the GenAI Platform Accelerator secures itself, how it authenticates and authorises a request, what it expects from your AWS Landing Zone, where sensitive values are kept, what its audit records are and aren't, and what it doesn't provide yet. For a security incident on a running deployment, see the [Security Incident Response](runbooks/security-incident-response.md) runbook. To report a vulnerability in the accelerator itself, see [SECURITY.md](../SECURITY.md).
 
-The platform exists so that these controls apply to every use case, whoever builds it ([Why a platform](../README.md#why-a-platform)). They address the main risks in the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), and [the gaps](#explicitly-not-provided) say what isn't covered yet.
+The platform exists so that these controls apply to every use case, whoever builds it ([Why a platform](../README.md#why-a-platform)). They address the main risks in the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), and [the gaps](#explicitly-not-provided) say what isn't covered yet. [Responsible AI](responsible-ai.md) covers the rest of AWS's responsible AI dimensions, such as fairness, transparency and governance.
 
 ---
 

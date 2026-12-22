@@ -38,7 +38,7 @@ Every AI assistant faces the same risks: people trying to trick it into ignoring
 
 Left to each team, these controls get built differently, partly, or not at all, and nobody can check them across assistants. That's why the platform exists. The controls are built once, sit between every assistant and the models, and apply to every request whether or not the team building the assistant thought of them. A security or risk reviewer checks one platform instead of every assistant. Teams also stop rebuilding the same sign-in, spending limits and monitoring, and spend their time on what makes their assistant useful: its instructions, its documents and the questions it's tested with.
 
-Not every control is built yet. [Security](docs/security.md) lists what's in place and what isn't, and the [requirements](docs/requirements.md) say what's planned.
+Not every control is built yet. [Security](docs/security.md) and [Responsible AI](docs/responsible-ai.md) list what's in place, what isn't, and what's left to each use case's owner, and the [requirements](docs/requirements.md) say what's planned.
 
 **An example.** HR uploads its policy documents and registers an "HR assistant" with a name, instructions for the AI and where its documents are. When a member of staff asks "How many days of annual leave do I get?" from your intranet, the platform checks who they are and their daily allowance, searches the HR documents, has an AI model write the answer, has a second model check it against the documents, and returns it with its sources. If the check fails, an HR expert reviews it first. Every step is recorded.
 
@@ -56,7 +56,7 @@ Not every control is built yet. [Security](docs/security.md) lists what's in pla
 
 | Who | What it gives you | Start with |
 |---|---|---|
-| Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), the [ADRs](docs/architecture/adr/README.md) |
+| Architects and security reviewers | The design decisions and their trade-offs, the security controls, and what your Landing Zone must provide | [Architecture](docs/architecture/README.md), [Security](docs/security.md), [Responsible AI](docs/responsible-ai.md), the [ADRs](docs/architecture/adr/README.md) |
 | Engineers learning GenAI on AWS | Real patterns, end to end: retrieval-augmented answers, agents on AgentCore, guardrails, evaluation and human review, deployable to a dev account | [Route A in Getting started](docs/getting-started.md#route-a-everything-in-a-dev-account), then [Architecture](docs/architecture/README.md) |
 | Platform and cloud teams | A governed AI layer you run once and offer to every team in the organisation, instead of each team building its own | [Design Envelope](docs/design-envelope.md), then [route A in Getting started](docs/getting-started.md#route-a-everything-in-a-dev-account) |
 | Teams building an assistant | Register an assistant, upload its documents and call one API; sign-in, budgets, answer checks and human review come with it | [Example use cases](docs/examples/README.md), [Building use cases](docs/guides/building-use-cases.md), [API reference](docs/api-reference.md) |

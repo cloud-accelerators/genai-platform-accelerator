@@ -26,6 +26,7 @@ These records rule something out. Read the reasons before proposing it again.
 | [ADR&#8209;020](ADR-020-bedrock-agent-runtime-legacy.md) | Bedrock Agents (Classic) as a runtime, now removed |
 | [ADR&#8209;026](ADR-026-no-guardrail-grounding-check.md) | The Bedrock Guardrails grounding check, now removed |
 | [ADR&#8209;028](ADR-028-no-default-models.md) | Default models: the deployer chooses every model the platform calls |
+| [ADR&#8209;029](ADR-029-responsible-ai-shared-responsibility.md) | Responsible AI Shared Responsibility | Accepted | 22&nbsp;Dec&nbsp;2026 | The platform provides the controls every use case gets and the means to test them; each use case's owner works through AWS's Responsible AI Lens for it and decides whether and how to test it for fairness, which the platform doesn't measure. [Responsible AI](../../responsible-ai.md) gives the split for each of the ten dimensions. The Lens added three gaps to the requirements: a history of each use case's changes, how often reviewers agree with the judge, and an optional check for personal details in documents. NFR-17. |
 
 ## Index
 

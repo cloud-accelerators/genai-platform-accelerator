@@ -71,7 +71,7 @@ This document sets what's needed and how important it is, not the order the work
 | ID | Feature | Area | Priority | Status |
 |---|---|---|---|---|
 | [FR&#8209;1](#fr-1-single-query-endpoint) | Single query endpoint | runtimes | Critical | Done |
-| [FR&#8209;2](#fr-2-use-case-registry) | Use case registry | runtimes | Critical | Done |
+| [FR&#8209;2](#fr-2-use-case-registry) | Use case registry | runtimes | Critical | Partial |
 | [FR&#8209;3](#fr-3-simple-rag-runtime) | Simple RAG runtime | runtimes | Critical | Partial |
 | [FR&#8209;4](#fr-4-strands-runtime) | Strands runtime | runtimes | High | Done |
 | [FR&#8209;5](#fr-5-pipeline-runtime) | Pipeline runtime | runtimes | Medium | Done |
@@ -224,7 +224,7 @@ This document sets what's needed and how important it is, not the order the work
 | [NFR&#8209;14](#nfr-14-testable-without-aws) | Testable without AWS | development | High | Done |
 | [NFR&#8209;15](#nfr-15-verification-gate) | Verification gate | development | High | Done |
 | [NFR&#8209;16](#nfr-16-supply-chain-checks) | Supply-chain checks | development | High | Done |
-| [NFR&#8209;17](#nfr-17-decisions-documented) | Decisions documented | quality | Medium | Partial |
+| [NFR&#8209;17](#nfr-17-decisions-documented) | Decisions documented | quality | Medium | Done |
 | [NFR&#8209;18](#nfr-18-docs-in-sync) | Docs in sync | quality | Medium | Done |
 | [NFR&#8209;19](#nfr-19-mixed-audiences) | Mixed audiences | security | High | Partial |
 <!-- summary:end -->
@@ -247,7 +247,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-2 Use case registry
 
-**Priority:** Critical · **Status:** Done · **Area:** runtimes
+**Priority:** Critical · **Status:** Partial · **Area:** runtimes
 
 **Description:** Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports.
 
@@ -258,8 +258,9 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Every question names a registered use case, and a document uploaded outside a use case's folder isn't indexed
 - [x] One setting, `deploymentType`, decides whether a deployment gets dev's rules or production's, never the environment name. Without it, production's apply
 - [x] New values of `ragTopK`, `maxTokens` and `maxConversationTurns` above their maximums are refused; use cases already above one keep working, and administrators see which
+- [ ] **(Medium)** Each change to a use case is kept, with who made it, when, and its settings before and after, and administrators can list a use case's changes
 
-**Why:** A new use case should take minutes, not a release.
+**Why:** A new use case should take minutes, not a release. Without its past settings, nobody can say what a use case was set to when it gave an answer, or which change made its scores fall ([ADR-029]).
 
 ### FR-3 Simple RAG runtime
 
@@ -366,6 +367,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Scanned pages are read on the Knowledge Base the platform creates, by a foundation model as its parser ([Vector store](configuration.md#vector-store-retrieval-backend))
 - [ ] **(Low)** Image files (`.png`, `.jpg`) are indexed, read with Textract like scanned pages
 - [ ] **(Low)** An upload through the console or API resumes after a dropped connection (files are at most 50 MB)
+- [ ] *(Optional)* Ingestion reports the documents that contain personal details, so an administrator can check they belong in the use case's knowledge ([ADR-029])
 
 **Why:** Knowledge goes stale unless updating it is as easy as copying a file; sentence-boundary chunks keep meaning together, which improves retrieval ([ADR-003]). Knowledge Base use cases are parsed by Bedrock instead, whose default parser reads only a document's text, so a scanned page is lost unless a foundation model parses it.
 
@@ -457,6 +459,8 @@ This document sets what's needed and how important it is, not the order the work
 - [x] The judge's prompt keeps the content it marks inside delimiters the content can't imitate
 - [ ] **(Medium)** A verdict with invalid JSON never breaks the judge: forced tool use with a JSON schema where the model supports it, the current parser as the fallback
 - [ ] **(Medium)** The judge's input is checked for prompt attacks before it's scored
+- [ ] **(Low)** How often reviewers approve, unchanged, an answer the judge failed is reported per use case ([ADR-029])
+- [ ] *(Optional)* A set share of the answers the judge passes goes to review, so a person checks it isn't passing wrong ones
 
 **Why:** Models can answer confidently without support from the sources, or from the sources without answering the question; scoring each answer lets a doubtful one go to a person instead of the user.
 
@@ -2346,14 +2350,14 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-17 Decisions documented
 
-**Priority:** Medium · **Status:** Partial · **Area:** quality
+**Priority:** Medium · **Status:** Done · **Area:** quality
 
 **Description:** Must record every non-obvious structural or technology decision when it's made.
 
 **Acceptance criteria:**
 
 - [x] Each one is an ADR ([ADRs](architecture/adr/))
-- [ ] **(Low)** The AWS Responsible AI Lens worked through, with what it changes recorded
+- [x] The AWS Responsible AI Lens worked through, with what it changes recorded ([Responsible AI](responsible-ai.md), [ADR-029])
 
 **Why:** Later maintainers need the reasons, not just the result.
 
@@ -2435,3 +2439,4 @@ The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [E
 [ADR-025]: architecture/adr/ADR-025-caller-identity-for-tools.md
 [ADR-026]: architecture/adr/ADR-026-no-guardrail-grounding-check.md
 [ADR-027]: architecture/adr/ADR-027-hybrid-search-and-reranking.md
+[ADR-029]: architecture/adr/ADR-029-responsible-ai-shared-responsibility.md
