@@ -26,6 +26,25 @@ Unit tests are fast and catch logic errors. System tests catch what only a real 
 
 Run the Python tests with the repository's virtual environment active (`source .venv/bin/activate`, once per shell), after installing the test dependencies once with `pip install -r requirements-dev.txt`. Run the frontend tests from the repository root, after `npm ci` there. To run one Lambda's tests, name its folder: `cd src/services && pytest runtime-router/tests/`.
 
+### Coverage
+
+Coverage isn't measured by the gate or CI, and there's no target to meet: the unit tests mock AWS, so they can run every line and still miss what only a deployment shows, which is what the system tests are for. Take a reading now and then instead, such as before a release, and look at the files with the lowest coverage for untested branches that matter, such as error handling in a Lambda that every question or document goes through.
+
+For the Lambdas, the shared utilities and the Strands container, with the virtual environment active, install `pytest-cov` once, then run the tests with it. The report lists the least-covered files first:
+
+```bash
+pip install pytest-cov
+(cd src/services && pytest . -q --cov=. --cov-report= && coverage report --omit='*/tests/*' --sort=cover)
+```
+
+For the CDK stacks and constructs. The report covers every file in `src/infra/lib`, and Jest also writes an HTML report to `src/infra/coverage/`:
+
+```bash
+(cd src/infra && npx jest --coverage --collectCoverageFrom='lib/**/*.ts')
+```
+
+Both leave their data in files `.gitignore` already ignores (`.coverage`, `coverage/`). The frontends' coverage isn't measured, because Vitest needs an extra package for it.
+
 ### Debugging
 
 The repository doesn't include editor settings: `.vscode/` is in `.gitignore`. In VS Code, the Python extension's Testing view runs and debugs the unit tests: point it at the repository's `.venv`, and run the Lambda tests from `src/services`, whose `pytest.ini` sets the import mode they need.
