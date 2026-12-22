@@ -24,7 +24,6 @@ PyYAML
 # WebSocket system test (src/scripts/websocket_check.py)
 websockets
 strands-agents
-strands-agents-tools==0.9.0
 mcp
 fastapi
 uvicorn[standard]
