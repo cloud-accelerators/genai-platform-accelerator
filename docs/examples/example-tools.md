@@ -25,7 +25,7 @@ aws cloudformation describe-stacks --stack-name ${STACK}ExampleTools-${ENV} \
   --query "Stacks[0].Outputs[?OutputKey=='ExampleMcpServerConfig'].OutputValue" --output text
 ```
 
-In `env.dev.json`:
+In `env.<env>.json`:
 
 - set `agentcoreGatewayId` to the Gateway ID the first command prints
 - add the entry the second prints to `mcpServers`: `"mcpServers": [ <the entry> ]`

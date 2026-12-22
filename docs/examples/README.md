@@ -33,7 +33,7 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-1. **Optional: the example tools.** The IT desk's opening hours, `expenses-assistant` and the airline assistants need the ExampleTools stack's Gateway and mock MCP server; skip this and the other examples still work. Deploy the stack, put its two outputs in `env.dev.json`, and deploy Orchestration again, so the agents get the tools: [deploying the example tools](example-tools.md#deploying-them).
+1. **Optional: the example tools.** The IT desk's opening hours, `expenses-assistant` and the airline assistants need the ExampleTools stack's Gateway and mock MCP server; skip this and the other examples still work. Deploy the stack, put its two outputs in `env.<env>.json`, and deploy Orchestration again, so the agents get the tools: [deploying the example tools](example-tools.md#deploying-them).
 
 2. **The UseCases stack.** It registers the use cases and uploads their sample documents, so there's nothing to upload by hand. Docker must be running, since `research-assistant`'s Lambda is bundled with its Python packages:
 

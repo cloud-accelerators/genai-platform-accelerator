@@ -63,7 +63,7 @@ src/
   scripts/                Developer utilities
   eval/                   Golden dataset for RAGAS evaluation
 
-src/infra/config/env.example.json  Infrastructure config — copy to env.dev.json to deploy; use cases are NOT defined here
+src/infra/config/env.example.json  Infrastructure config — copy to env.<env>.json to deploy; use cases are NOT defined here
 docs/requirements.md               Requirements spec (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
 docs/architecture/adr/             ADRs 001–028
 docs/architecture/                 Architecture overview, request and data flows, platform rules, draw.io diagrams
