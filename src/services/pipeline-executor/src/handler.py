@@ -85,7 +85,6 @@ def _invoke_step_runtime(fn_name: str, payload: dict) -> dict:
     return invoke_runtime_lambda(_lambda_client, fn_name, payload)
 
 
-@tracer.capture_method
 def _steps_so_far(earlier: list | None, step_runtime: str, step_result: dict) -> list | None:
     """The tool calls of the finished steps and the one that failed; None if an agent step didn't say."""
     if step_runtime == "simple-rag":
@@ -96,6 +95,7 @@ def _steps_so_far(earlier: list | None, step_runtime: str, step_result: dict) ->
     return [*earlier, *reported]
 
 
+@tracer.capture_method
 def _invoke_step_container(payload: dict, session_id: str) -> dict:
     """Run a step in the shared Strands container on AgentCore Runtime."""
     return invoke_agentcore_runtime(
