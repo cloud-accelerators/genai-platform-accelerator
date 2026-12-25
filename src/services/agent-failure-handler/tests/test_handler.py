@@ -98,3 +98,21 @@ def test_handles_postprocess_error_field():
     item = mock_table.put_item.call_args[1]["Item"]
     assert item["status"] == "FAILED"
     assert item["userId"] == "user-123"   # only who asked can poll for it
+
+
+def test_never_tells_the_user_to_retry():
+    # The workflow can fail after the agent has acted, such as when post-processing
+    # crashes, so a retry could book twice
+    import handler
+    put_calls, posted = [], []
+    mock_table = MagicMock()
+    mock_table.put_item.side_effect = lambda Item: put_calls.append(Item)
+    ws = MagicMock()
+    ws.post_to_connection.side_effect = lambda **kw: posted.append(json.loads(kw["Data"]))
+    with patch("handler.get_dynamodb_resource") as mock_db, patch("handler.boto3.client", return_value=ws), \
+            patch.dict(os.environ, {"WS_CALLBACK_URL": "https://ws.example.com/prod"}):
+        mock_db.return_value.Table.return_value = mock_table
+        handler.handler(_make_event(connection_id="conn-1", error_field="postProcessError"), _ctx())
+    for message in (put_calls[0]["error"], posted[0]["error"]):
+        assert message == handler.FAILED_ERROR
+        assert "retry" not in message.lower() and "check whether" in message.lower()
