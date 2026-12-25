@@ -131,6 +131,20 @@ class HarnessCallError(Exception):
         self.acted = _acted(tools or [])
 
 
+def _call_error(exc: ClientError | BotoCoreError, tools: list[str] | None = None,
+                usage: dict | None = None) -> HarnessCallError:
+    """A HarnessCallError for an AWS error or a dropped or timed-out connection.
+
+    Every failed call goes through HarnessCallError, so a run that had already
+    called a tool that acts tells the user so, instead of failing as a crash
+    that tells them to retry.
+    """
+    if isinstance(exc, ClientError):
+        err = exc.response.get("Error", {})
+        return HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}", tools, usage)
+    return HarnessCallError(f"{type(exc).__name__}: {exc}", tools, usage)
+
+
 def _add_tokens(*usages: dict) -> dict:
     """The total input and output tokens of several turns or runs."""
     return {key: sum(int(usage.get(key) or 0) for usage in usages) for key in ("inputTokens", "outputTokens")}
@@ -336,9 +350,10 @@ def fold_stream(stream) -> dict:
                 for kind in ("runtimeClientError", "validationException", "internalServerException"):
                     if kind in event:
                         raise HarnessCallError(f"{kind}: {event[kind].get('message', '')}", called(), usage)
-    except ClientError as exc:  # botocore raises stream errors as EventStreamError
-        err = exc.response.get("Error", {})
-        raise HarnessCallError(f"{err.get('Code', '')}: {err.get('Message', str(exc))}", called(), usage) from exc
+    # botocore raises stream errors as EventStreamError (a ClientError), and a
+    # dropped or timed-out connection as a BotoCoreError
+    except (ClientError, BotoCoreError) as exc:
+        raise _call_error(exc, called(), usage) from exc
 
     calls = [_call(tu) for tu in tool_uses.values()]
     return {"text": "".join(text), "toolUses": calls, "allToolUses": [_call(tu) for tu in earlier] + calls,
@@ -440,9 +455,12 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
             if time.monotonic() > deadline:
                 raise HarnessCallError("managed-agent request timed out")
             drop_idle_connections(_client())
-            resp = _client().invoke_harness(
-                harnessArn=settings["harness_arn"], runtimeSessionId=session_id,
-                runtimeUserId=event.get("userId") or "anonymous", messages=messages, **overrides)
+            try:
+                resp = _client().invoke_harness(
+                    harnessArn=settings["harness_arn"], runtimeSessionId=session_id,
+                    runtimeUserId=event.get("userId") or "anonymous", messages=messages, **overrides)
+            except (ClientError, BotoCoreError) as exc:
+                raise _call_error(exc) from exc
             turn = fold_stream(resp["stream"])
             tokens["inputTokens"] += turn["usage"]["inputTokens"]
             tokens["outputTokens"] += turn["usage"]["outputTokens"]

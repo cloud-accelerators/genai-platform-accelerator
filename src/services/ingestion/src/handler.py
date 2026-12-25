@@ -549,8 +549,10 @@ def _parse_key(bucket: str, key: str) -> tuple[str | None, str, str]:
     """Return the use case ID, file name and document ID for an object key.
 
     The use case is the folder under documents/; None for a file outside one.
+    Only the leading documents/ is removed, so a use case ID such as
+    hr-documents, or a subfolder of that name, stays as it is.
     """
-    parts       = key.replace("documents/", "").split("/", 1)
+    parts       = key.removeprefix("documents/").split("/", 1)
     use_case_id = parts[0] if len(parts) > 1 else None
     doc_id      = document_id(bucket, key)
     return use_case_id, parts[-1], doc_id

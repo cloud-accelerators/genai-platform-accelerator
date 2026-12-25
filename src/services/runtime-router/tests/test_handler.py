@@ -175,14 +175,69 @@ def test_a_failed_cache_lookup_is_a_miss_and_the_question_is_still_answered(monk
     # Such as while the cache Lambda is deployed before its table's index
     import handler
     calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
-    invoke = handler._invoke
-    monkeypatch.setattr("handler._invoke", lambda fn, p: (
-        {"errorMessage": "The table does not have the specified index", "errorType": "ClientError"}
-        if fn == os.environ["SEMANTIC_CACHE_FN"] and p["action"] == "lookup" else invoke(fn, p)))
+    _crash(monkeypatch, os.environ["SEMANTIC_CACHE_FN"], action="lookup")
     result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
     assert result["statusCode"] == 200
     assert json.loads(result["body"])["answer"] == "25 days."
     assert _runtime_payload(calls)
+
+
+def _crash(monkeypatch, crashed_fn: str, action: str | None = None) -> None:
+    """Make one Lambda (one cache action, if given) fail as a crashed or timed-out function does."""
+    import handler
+    invoke = handler._invoke
+
+    def mock_invoke(fn, p):
+        if fn == crashed_fn and (action is None or p.get("action") == action):
+            raise handler.LambdaFailedError(fn)
+        return invoke(fn, p)
+    monkeypatch.setattr("handler._invoke", mock_invoke)
+
+
+@pytest.mark.parametrize("crashed", ["CIRCUIT_BREAKER_FN", "PRE_VALIDATION_FN"])
+def test_a_check_that_crashes_refuses_the_question(monkeypatch, crashed):
+    # A crash used to come back as an error payload, read as enableAI and valid
+    # both missing, so the question went through as if it had passed
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    _crash(monkeypatch, os.environ[crashed])
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    assert result["statusCode"] == 503
+    assert "checks couldn't run" in json.loads(result["body"])["error"]
+    assert not any(fn == os.environ["RUNTIME_SIMPLE_RAG_FN"] for fn, _ in calls["invoked"])
+
+
+def test_a_judge_that_crashes_sends_the_answer_to_review(monkeypatch):
+    import handler
+    calls = _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    _crash(monkeypatch, os.environ["LLM_JUDGE_FN"])
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["escalated"] is True
+    assert calls["audit"][0]["judgeScore"] == 0
+
+
+def test_a_failed_cache_store_still_returns_the_answer(monkeypatch):
+    import handler
+    _setup_sync(monkeypatch, _rag_result("25 days.", blocked=False), judgeConfidenceThreshold=3)
+    _crash(monkeypatch, os.environ["SEMANTIC_CACHE_FN"], action="store")
+    result = handler.handler(_api_event("how much leave?", "rag-case"), _ctx())
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"])["answer"] == "25 days."
+
+
+def test_invoke_raises_when_the_function_crashed(monkeypatch):
+    import io
+
+    import handler
+    client = MagicMock()
+    monkeypatch.setattr("handler._lambda_client", client)
+    client.invoke.return_value = {"FunctionError": "Unhandled", "Payload": io.BytesIO(
+        b'{"errorType": "Sandbox.Timedout", "errorMessage": "Task timed out"}')}
+    with pytest.raises(handler.LambdaFailedError):
+        handler._invoke("accelerator-pre-validation", {})
+    client.invoke.return_value = {"Payload": io.BytesIO(b'{"valid": false}')}
+    assert handler._invoke("accelerator-pre-validation", {}) == {"valid": False}
 
 def test_pre_validation_and_the_cache_get_the_request_id_for_their_logs(monkeypatch):
     import handler

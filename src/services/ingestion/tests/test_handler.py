@@ -1,4 +1,6 @@
-"""Unit tests for ingestion Lambda — chunking strategies."""
+"""Unit tests for ingestion Lambda — chunking strategies and object keys."""
+
+import pytest
 
 
 def test_chunk_fixed_single_chunk():
@@ -60,3 +62,16 @@ def test_chunk_hierarchical_children_reference_parent():
     chunks = chunk_hierarchical(text)
     for c in chunks:
         assert "parentId" in c
+
+
+@pytest.mark.parametrize("key, use_case_id, filename", [
+    ("documents/hr/leave.pdf", "hr", "leave.pdf"),
+    # IDs and folders named like the top folder decide who may read the file
+    ("documents/hr-documents/leave.pdf", "hr-documents", "leave.pdf"),
+    ("documents/legal-documents/2026/x.pdf", "legal-documents", "2026/x.pdf"),
+    ("documents/hr/documents/leave.pdf", "hr", "documents/leave.pdf"),
+    ("documents/leave.pdf", None, "leave.pdf"),
+])
+def test_the_use_case_is_the_folder_under_documents(key, use_case_id, filename):
+    from handler import _parse_key
+    assert _parse_key("bucket", key)[:2] == (use_case_id, filename)
