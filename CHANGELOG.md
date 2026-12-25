@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.3](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.2...v0.12.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* close gaps in access and safety checks ([#759](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/759)) ([b170bdf](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/b170bdfcd830a51ff33d79091b089da1e4a0d1a2))
+* don't tell users to retry an agent run that may have acted ([#783](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/783)) ([3799d8d](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/3799d8df3516827d1f5f6e3bfc5a4952cc5bd527))
+* put the pipeline's container-step trace decorator back ([#785](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/785)) ([ce4da16](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/ce4da1670754de2a63966cb8289c421caa5d7d4c))
+* warn the user after any agent failure that may have acted ([#784](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/784)) ([918a935](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/918a9350fada9562ed2348fa32a47bff0722cdc5))
+
 ## [0.12.2](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.1...v0.12.2) (2026-12-22)
 
 

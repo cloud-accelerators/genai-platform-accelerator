@@ -1,6 +1,6 @@
 {
   "name": "genai-platform-accelerator",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "description": "GenAI Platform Accelerator — a starting point for safe, responsible AI assistants on AWS",
   "private": true,
   "scripts": {
