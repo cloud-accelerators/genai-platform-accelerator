@@ -34,6 +34,7 @@ import uuid
 from botocore.exceptions import BotoCoreError, ClientError
 from utils import (
     _RETRYABLE_BEDROCK_ERRORS,
+    UNFINISHED_ERROR,
     _record_model_failure,
     caller_baggage,
     drop_idle_connections,
@@ -106,11 +107,6 @@ def _bedrock():
     if _bedrock_client is None:
         _bedrock_client = get_bedrock_client()
     return _bedrock_client
-
-
-# What the user is told when the run fails after a tool may have made a change
-UNFINISHED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
-                    "Check whether it was before asking again.")
 
 
 class HarnessCallError(Exception):

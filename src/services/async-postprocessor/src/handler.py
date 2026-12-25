@@ -146,7 +146,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         raise AgentRunCrashedError("The agent run failed unexpectedly")
 
     if runtime_result.get("error"):
-        shown = runtime_failure_message(runtime_result, request_id)
+        shown = runtime_failure_message(runtime_result, request_id, runtime)
         _write_result(request_id, "FAILED", user_id,
                       error=shown,
                       useCaseId=use_case_id, sessionId=session_id or "")

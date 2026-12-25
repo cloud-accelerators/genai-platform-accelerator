@@ -4,6 +4,8 @@ import json
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 os.environ.update({
     "USE_CASE_REGISTRY_TABLE":      "accelerator-use-case-registry",
     "SIMPLE_RAG_FN":                "accelerator-runtime-simple-rag",
@@ -575,3 +577,43 @@ def test_a_failed_step_keeps_the_tokens_of_the_steps_before_it_and_its_own():
         result = handler.handler(_base_event(), _ctx())
     assert result["error"]
     assert (result["inputTokens"], result["outputTokens"]) == (107, 20)
+
+
+# ── A step that fails after an earlier one may have acted ─────────────────────
+
+_BOOK = {"tool": "my-bookings___book_flight", "input": {"flight": "BA123"}}
+_SEARCH = {"tool": "search_documents", "input": {"query": "baggage"}}
+
+
+def _two_agent_steps(monkeypatch, first: dict, second: dict) -> dict:
+    monkeypatch.setenv("AGENT_DISPATCHER_FN", "accelerator-agent-dispatcher")
+    import handler
+    results = [first, second]
+    monkeypatch.setattr("handler._invoke_step_runtime", lambda fn, payload: results.pop(0))
+    uc_items = {"book": _uc_item("book", runtime="managed-agent"), "confirm": _uc_item("confirm", runtime="managed-agent")}
+    event = _base_event(useCaseConfig={"pipeline": [
+        {"stepId": "s1", "useCaseId": "book", "description": "book"},
+        {"stepId": "s2", "useCaseId": "confirm", "description": "confirm"},
+    ]})
+    with patch("handler.get_dynamodb_resource", _make_ddb_mock(uc_items)):
+        return handler.handler(event, _ctx())
+
+
+@pytest.mark.parametrize("second, steps", [
+    ({"error": "x", "steps": []}, [_BOOK]),
+    ({"error": "x"}, None),   # crashed, so it couldn't say what it did
+])
+def test_a_later_step_failing_after_a_booking_warns_the_user(monkeypatch, second, steps):
+    # Step 1 booked, step 2 failed: the user used to be told to try again
+    from utils import UNFINISHED_ERROR, runtime_failure_message
+    result = _two_agent_steps(monkeypatch, {**_step_result("Booked."), "steps": [_BOOK]}, second)
+    assert result["error"] and result["steps"] == steps
+    assert runtime_failure_message(result, "req-1", "pipeline").startswith(UNFINISHED_ERROR)
+
+
+def test_a_later_step_failing_after_searches_alone_can_be_asked_again(monkeypatch):
+    from utils import runtime_failure_message
+    result = _two_agent_steps(monkeypatch, {**_step_result("Found it."), "steps": [_SEARCH]},
+                              {"error": "x", "steps": [_SEARCH]})
+    assert result["steps"] == [_SEARCH, _SEARCH]
+    assert "try again" in runtime_failure_message(result, "req-1", "pipeline").lower()

@@ -16,13 +16,7 @@ sys.path.insert(0, "/opt/python")
 
 import boto3
 from aws_lambda_powertools.metrics import MetricUnit
-from utils import get_dynamodb_resource, logger, metrics, tracer
-
-# What the user is told. The run may have failed after the agent called a tool
-# that made a change (a booking, a ticket), so asking again straight away could
-# make it twice
-FAILED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
-                "Check whether it was before asking again.")
+from utils import UNFINISHED_ERROR, get_dynamodb_resource, logger, metrics, tracer
 
 
 @tracer.capture_lambda_handler
@@ -45,7 +39,7 @@ def handler(event: dict, context) -> dict:
         "requestId": request_id,
         "userId": event.get("userId", ""),   # only who asked can poll for it
         "status": "FAILED",
-        "error": FAILED_ERROR,
+        "error": UNFINISHED_ERROR,
         "ttl": int(time.time()) + 86400,
     })
 
@@ -58,7 +52,7 @@ def handler(event: dict, context) -> dict:
                 Data=json.dumps({
                     "requestId": request_id,
                     "status": "FAILED",
-                    "error": FAILED_ERROR,
+                    "error": UNFINISHED_ERROR,
                 }).encode(),
             )
         except Exception:

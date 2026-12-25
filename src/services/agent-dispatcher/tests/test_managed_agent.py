@@ -714,3 +714,22 @@ def test_a_refused_question_logs_the_policy(ma, monkeypatch):
     lines = _warnings(ma, monkeypatch)
     ma.run(_event(guardrailId="gr-1"))
     assert lines == ["managed_agent_guardrail_intervened source=INPUT policies=content:PROMPT_ATTACK=BLOCKED"]
+
+
+def test_an_answer_the_guardrail_cant_check_after_a_booking_warns_the_user(ma, monkeypatch, gateway):
+    # The agent had booked before the answer's check failed: asking again could book twice
+    from utils import runtime_failure_message
+    _use(ma, monkeypatch, [[*tool_stream(name=BOOK)[:-2], *answer_stream("Booked.")]])
+    _guardrail(ma, monkeypatch, ALLOWED, _aws_error())
+    result = ma.run(_acting_event(guardrailId="gr-1"))
+    assert "couldn't check the answer" in result["error"] and result["answer"] == ""
+    assert any(step["tool"] == BOOK for step in result["steps"])
+    assert runtime_failure_message(result, "req-1", "managed-agent").startswith(ma.UNFINISHED_ERROR)
+
+
+def test_an_answer_the_guardrail_cant_check_after_searches_alone_can_be_asked_again(ma, monkeypatch):
+    from utils import runtime_failure_message
+    _use(ma, monkeypatch, [tool_stream(), answer_stream()])
+    _guardrail(ma, monkeypatch, ALLOWED, _aws_error())
+    result = ma.run(_event(guardrailId="gr-1"))
+    assert "try again" in runtime_failure_message(result, "req-1", "managed-agent").lower()

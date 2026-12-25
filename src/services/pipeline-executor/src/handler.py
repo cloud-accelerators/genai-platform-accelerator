@@ -86,6 +86,16 @@ def _invoke_step_runtime(fn_name: str, payload: dict) -> dict:
 
 
 @tracer.capture_method
+def _steps_so_far(earlier: list | None, step_runtime: str, step_result: dict) -> list | None:
+    """The tool calls of the finished steps and the one that failed; None if an agent step didn't say."""
+    if step_runtime == "simple-rag":
+        return earlier
+    reported = step_result.get("steps")
+    if earlier is None or not isinstance(reported, list):
+        return None
+    return [*earlier, *reported]
+
+
 def _invoke_step_container(payload: dict, session_id: str) -> dict:
     """Run a step in the shared Strands container on AgentCore Runtime."""
     return invoke_agentcore_runtime(
@@ -203,7 +213,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
         except ValueError as exc:
             return {
                 "error": f"pipeline-executor: step '{step_id}' failed: {exc}",
-                "answer": "", "sources": [], "chunks": [],
+                "answer": "", "sources": [], "chunks": [], "steps": all_tool_steps,
             }
 
         step_runtime = step_use_case.get("runtime", "simple-rag")
@@ -212,7 +222,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
             return {
                 "error": (f"pipeline-executor: step '{step_id}' has unsupported "
                           f"runtime '{step_runtime}'"),
-                "answer": "", "sources": [], "chunks": [],
+                "answer": "", "sources": [], "chunks": [], "steps": all_tool_steps,
             }
 
         # simple-rag takes the step context separately and sends it as context
@@ -249,6 +259,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
             logger.warning("pipeline_step_error",
                            extra=dict(step_id=step_id, error=step_result["error"]))
             return {
+                # The earlier steps' tool calls and this one's, so the user is warned
+                # if one of them may have made a change; None if a step didn't say
+                "steps": _steps_so_far(all_tool_steps, step_runtime, step_result),
                 "error": f"pipeline-executor: step '{step_id}' returned error: {step_result['error']}",
                 # Such as a warning that the step may already have made a change
                 **({"userError": step_result["userError"]} if step_result.get("userError") else {}),
