@@ -71,7 +71,7 @@ If the answer goes to human review:
 
 If the agent fails:
 ```json
-{ "requestId": "uuid", "status": "FAILED", "error": "Agent execution failed. Please retry your request." }
+{ "requestId": "uuid", "status": "FAILED", "error": "The answer couldn't be finished, and an action may already have been made. Check whether it was before asking again." }
 ```
 
 These are the same results `GET /query/{requestId}` returns ([API reference](../api-reference.md#getting-an-async-answer)).
