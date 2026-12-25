@@ -550,11 +550,15 @@ def test_a_use_case_the_caller_may_not_ask_is_not_found(monkeypatch):
     assert handler.handler({**event, **_caller("admins")}, MagicMock())["statusCode"] == 200
 
 
-def test_registering_needs_allowed_groups():
+@pytest.mark.parametrize("groups", [{}, {"allowedGroups": None}])
+def test_registering_needs_allowed_groups(monkeypatch, groups):
     import handler
-    result = handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag"}, "admin-user")
+    table = _registry(monkeypatch)
+    result = handler.create_use_case({"useCaseId": "hr-test", "runtime": "simple-rag", **groups}, "admin-user")
     assert result["statusCode"] == 400
     assert "allowedGroups is required" in json.loads(result["body"])["error"]
+    # Stored without groups, it would be open to every signed-in caller
+    table.put_item.assert_not_called()
 
 
 def test_allowed_groups_are_stored(monkeypatch):

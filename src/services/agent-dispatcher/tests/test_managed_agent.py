@@ -46,6 +46,14 @@ def error_stream(message):
     return [{"messageStart": {"role": "assistant"}}, {"runtimeClientError": {"message": message}}]
 
 
+def _play(stream):
+    """Yield a scripted stream's events, raising any that's an exception, as a dropped connection does."""
+    for event in stream:
+        if isinstance(event, Exception):
+            raise event
+        yield event
+
+
 class FakeHarness:
     """Records invoke_harness / stop_runtime_session calls; plays scripted streams per model."""
 
@@ -57,7 +65,10 @@ class FakeHarness:
 
     def invoke_harness(self, **kwargs):
         self.invokes.append(kwargs)
-        return {"stream": iter(self.streams.pop(0))}
+        stream = self.streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        return {"stream": _play(stream)}
 
     def stop_runtime_session(self, **kwargs):
         self.stopped.append(kwargs["runtimeSessionId"])
@@ -583,6 +594,44 @@ def test_another_error_after_a_tool_also_warns_and_isnt_counted(ma, monkeypatch,
     _use(ma, monkeypatch, [_then_fails(BOOK, "AccessDeniedException")])
     assert ma.run(_acting_event())["error"] == ma.UNFINISHED_ERROR
     assert ma.failures == []
+
+
+def _throttled():
+    from botocore.exceptions import ClientError
+    return ClientError({"Error": {"Code": "ThrottlingException", "Message": "Too many requests"}}, "InvokeHarness")
+
+
+def _dropped():
+    from botocore.exceptions import ReadTimeoutError
+    return ReadTimeoutError(endpoint_url="https://bedrock-agentcore.eu-west-2.amazonaws.com")
+
+
+def test_a_call_refused_after_a_tool_in_an_earlier_call_warns(ma, monkeypatch, gateway):
+    # The refusal used to escape as a crash, and the user was told to retry
+    both = [*tool_stream(name=BOOK, tool_id="t1")[:-2], *tool_stream(tool_id="t2")]
+    fake = _use(ma, monkeypatch, [both, _throttled(), answer_stream()])
+    result = ma.run(_acting_event())
+    assert len(fake.invokes) == 2   # never started again on the fallback model
+    assert result["error"] == result["userError"] == ma.UNFINISHED_ERROR
+
+
+def test_a_connection_dropped_after_a_tool_warns(ma, monkeypatch, gateway):
+    fake = _use(ma, monkeypatch, [[*tool_stream(name=BOOK)[:-2], _dropped()], answer_stream()])
+    result = ma.run(_acting_event())
+    assert len(fake.invokes) == 1 and len(fake.stopped) == 1
+    assert result["error"] == result["userError"] == ma.UNFINISHED_ERROR
+
+
+def test_a_call_refused_before_any_tool_fails_over(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [_throttled(), answer_stream("From B.")])
+    assert ma.run(_event())["answer"] == "From B."
+    assert fake.invokes[1]["model"]["bedrockModelConfig"]["modelId"] == "eu.model-b"
+
+
+def test_a_connection_dropped_before_any_tool_fails_without_a_warning(ma, monkeypatch):
+    _use(ma, monkeypatch, [[{"messageStart": {"role": "assistant"}}, _dropped()]])
+    result = ma.run(_event())
+    assert "ReadTimeoutError" in result["error"] and "userError" not in result
 
 
 # ── Tokens used by runs that fail ─────────────────────────────────────────────

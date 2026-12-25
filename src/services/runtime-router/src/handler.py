@@ -89,13 +89,31 @@ ASYNC_RUNTIMES = {"strands", "pipeline", "managed-agent"}
 MEMORY_RUNTIMES = {"strands", "managed-agent"}
 
 
+class LambdaFailedError(Exception):
+    """A Lambda the router called failed with an unhandled error or timed out."""
+
+
 def _invoke(fn_name: str, payload: dict) -> dict:
+    """Invoke one of the platform's Lambdas and return its result.
+
+    Raises LambdaFailedError if the function crashed or timed out. Its error
+    payload would otherwise be read as an answer, so a safety check that never
+    ran (the circuit breaker, pre-validation) would count as passed.
+    """
     resp = _lambda_client.invoke(
         FunctionName=fn_name,
         InvocationType="RequestResponse",
         Payload=json.dumps(payload).encode(),
     )
-    return json.loads(resp["Payload"].read())
+    raw = resp["Payload"].read()
+    result = json.loads(raw) if raw else {}
+    if resp.get("FunctionError"):
+        logger.error("lambda_failed", extra=dict(
+            function_name=fn_name,
+            error_type=result.get("errorType") if isinstance(result, dict) else None,
+            error_message=result.get("errorMessage") if isinstance(result, dict) else None))
+        raise LambdaFailedError(fn_name)
+    return result
 
 
 
@@ -472,6 +490,10 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # 503, not 429: the budget may not be used up. The enforcer logs and counts it
         response = error("Your question can't be answered because its token budget can't be checked. "
                          "Please try again shortly.", 503)
+    except LambdaFailedError:
+        # A check that can't run refuses the question rather than letting it through
+        response = error("Your question can't be answered because one of the platform's checks couldn't run. "
+                         "Please try again shortly.", 503)
     except Exception:
         logger.exception("router_unhandled_error")
         metrics.add_metric("UnhandledErrors", MetricUnit.Count, 1)
@@ -610,11 +632,14 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
     use_cache = flags["enableSemanticCache"] and not conversation_history
     if use_cache:
         with tracer.provider.in_subsegment("semantic-cache-lookup"):
-            cache_result = _invoke(os.environ["SEMANTIC_CACHE_FN"],
-                                   {"action": "lookup", "query": query,
-                                    "namespace": use_case_id,
-                                    "requestId": request_id, "useCaseId": use_case_id,
-                                    "similarityThreshold": flags["similarityThreshold"]})
+            try:
+                cache_result = _invoke(os.environ["SEMANTIC_CACHE_FN"],
+                                       {"action": "lookup", "query": query,
+                                        "namespace": use_case_id,
+                                        "requestId": request_id, "useCaseId": use_case_id,
+                                        "similarityThreshold": flags["similarityThreshold"]})
+            except LambdaFailedError:
+                cache_result = {}   # A miss: the question is answered as usual
         if cache_result.get("hit"):
             metrics.add_metric("CacheHitCount", MetricUnit.Count, 1)
             write_audit_record({
@@ -804,21 +829,24 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
         judge_reasoning = "Blocked by guardrail"
     elif flags["enableLlmJudge"]:
         with tracer.provider.in_subsegment("llm-judge"):
-            judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
-                "requestId":          request_id,
-                "query":              query,
-                "answer":             answer,
-                "contextChunks":      chunks,
-                "useCaseId":          use_case_id,
-                "judgePromptId":      use_case.get("judgePromptId"),
-                "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
-                "judgeGroundingMode": judge_grounding_mode(use_case),
-                "judgeModel":         flags["judgeModel"],
-                "judgeFallbackModel": flags["judgeFallbackModel"],
-                # Scope Knowledge Base grounding to the use case's documents
-                "knowledgeIndexName": knowledge_index(use_case, use_case_id),
-                "vectorStoreBackend": use_case.get("vectorStoreBackend"),
-            })
+            try:
+                judge_result = _invoke(os.environ["LLM_JUDGE_FN"], {
+                    "requestId":          request_id,
+                    "query":              query,
+                    "answer":             answer,
+                    "contextChunks":      chunks,
+                    "useCaseId":          use_case_id,
+                    "judgePromptId":      use_case.get("judgePromptId"),
+                    "judgePromptVersion": use_case.get("judgePromptVersion", "1"),
+                    "judgeGroundingMode": judge_grounding_mode(use_case),
+                    "judgeModel":         flags["judgeModel"],
+                    "judgeFallbackModel": flags["judgeFallbackModel"],
+                    # Scope Knowledge Base grounding to the use case's documents
+                    "knowledgeIndexName": knowledge_index(use_case, use_case_id),
+                    "vectorStoreBackend": use_case.get("vectorStoreBackend"),
+                })
+            except LambdaFailedError:
+                judge_result = {}   # No score counts as 0, so the answer goes to review
         _cost_enforcer.record_usage(user_id, tokens_used(judge_result), use_case_id)
         judged          = True
         judge_score     = judge_result.get("score", 0)
@@ -895,12 +923,15 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
         metrics.add_metric("CacheSkippedNoAnswer", MetricUnit.Count, 1)
     if (use_cache and not guardrail_intervened and (not judged or judge_score >= threshold)
             and answers_question):
-        _invoke(os.environ["SEMANTIC_CACHE_FN"], {
-            "action": "store", "query": query, "answer": answer,
-            "sources": sources, "judgeScore": judge_score,
-            "namespace": use_case_id,
-            "requestId": request_id, "useCaseId": use_case_id,
-        })
+        try:
+            _invoke(os.environ["SEMANTIC_CACHE_FN"], {
+                "action": "store", "query": query, "answer": answer,
+                "sources": sources, "judgeScore": judge_score,
+                "namespace": use_case_id,
+                "requestId": request_id, "useCaseId": use_case_id,
+            })
+        except LambdaFailedError:
+            pass   # Logged by _invoke; the answer is still returned, just not cached
 
     if keep_turn:
         save_turn(conv_store, memory_store, session_id, user_id, use_case_id, query, answer, request_id)

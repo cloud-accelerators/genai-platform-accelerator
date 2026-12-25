@@ -976,7 +976,8 @@ def _index_access_problem(use_case: dict) -> str | None:
 @tracer.capture_method
 def create_use_case(body: dict, caller: str, name: str | None = None) -> dict:
     err = _validate(body) or _maximum_problem(body)
-    if not err and "allowedGroups" not in body:
+    # null as well as missing: one with no groups would be open to every caller
+    if not err and body.get("allowedGroups") is None:
         err = (f'allowedGroups is required: the groups whose members may ask this use case, '
                f'or ["{EVERY_CALLER}"] for every signed-in caller')
     if not err and runs_in_container(body) and "allowedTools" not in body:

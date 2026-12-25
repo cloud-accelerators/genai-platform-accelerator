@@ -58,7 +58,7 @@ With `userGroups` set, every route but `DELETE /sessions/{sessionId}` also refus
 | `409` | A conflict, such as registering a use case that's already active, or a request with the same `X-Idempotency-Key` still being processed |
 | `429` | A daily token budget is used up |
 | `500` | Anything else. The body has a general message and a `requestId` to give whoever runs the platform, who can find the details in the logs. It never holds the error itself. To be able to retry a question safely, send an `X-Idempotency-Key` with it the first time ([retrying a request](#retrying-a-request)) |
-| `503` | The platform's AI is switched off, or a token budget can't be checked |
+| `503` | The platform's AI is switched off, a token budget can't be checked, or the circuit breaker or pre-validation failed and couldn't check the question |
 
 ---
 
@@ -136,7 +136,7 @@ If the router crashes, a retry gets `409` until the key expires: just over a min
 
 If the use case's semantic cache has an answer, an async use case returns it straight away instead, with `200` and `"cached": true`.
 
-**Refusals:** `400` when `query` is missing, a field has the wrong type, the body isn't a JSON object, the `sessionId` doesn't follow the rule above or belongs to a conversation with another use case, or pre-validation rejects the question; `404` for an unknown or inactive use case, or someone else's `sessionId`; `429` when the caller's, the use case's or the deployment's daily token budget is used up ([Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md)), and `503` while the platform's AI is switched off, or when a budget can't be checked.
+**Refusals:** `400` when `query` is missing, a field has the wrong type, the body isn't a JSON object, the `sessionId` doesn't follow the rule above or belongs to a conversation with another use case, or pre-validation rejects the question; `404` for an unknown or inactive use case, or someone else's `sessionId`; `429` when the caller's, the use case's or the deployment's daily token budget is used up ([Cost Budget Exhaustion](runbooks/cost-budget-exhaustion.md)), and `503` while the platform's AI is switched off, when a budget can't be checked, or when the circuit breaker or pre-validation fails, so the question can't be checked.
 
 ---
 
