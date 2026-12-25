@@ -4,6 +4,8 @@ import io
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 RUNTIME_ARN = "arn:aws:bedrock-agentcore:eu-west-2:123456789012:runtime/rt-001"
 
 
@@ -201,3 +203,44 @@ def test_threads_sharing_an_idle_client_close_it_once(monkeypatch):
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda _: drop_idle_connections(client), range(8)))
     client.close.assert_called_once()
+
+
+# ── What the user is told when a run fails ────────────────────────────────────
+
+
+BOOKING = [{"tool": "search_documents", "input": {}}, {"tool": "my-bookings___book_flight", "input": {}}]
+SEARCH_ONLY = [{"tool": "search_documents", "input": {}}, {"tool": "@search_knowledge_base", "input": {}}]
+
+
+@pytest.mark.parametrize("runtime, result, warned", [
+    # simple-rag can't make a change, whatever it reports
+    ("simple-rag", {"error": "x"}, False),
+    # An agent that reports document search alone can be asked again
+    ("managed-agent", {"error": "x", "steps": SEARCH_ONLY}, False),
+    ("pipeline", {"error": "x", "steps": []}, False),
+    # One that called another tool, or didn't say (such as a crash), may have acted
+    ("managed-agent", {"error": "x", "steps": BOOKING}, True),
+    ("strands", {"error": "x"}, True),
+    ("pipeline", {"error": "x", "steps": None}, True),
+    ("a-runtime-added-later", {"error": "x"}, True),
+])
+def test_asking_again_is_suggested_only_when_the_run_cant_have_acted(runtime, result, warned):
+    from utils import UNFINISHED_ERROR, runtime_failure_message
+    message = runtime_failure_message(result, "req-1", runtime)
+    assert message.startswith(UNFINISHED_ERROR) is warned
+    assert ("try again" in message.lower()) is not warned
+    assert "req-1" in message
+
+
+def test_a_runtimes_own_message_for_the_user_comes_first():
+    from utils import runtime_failure_message
+    assert runtime_failure_message({"error": "x", "userError": "Too many turns."}, "req-1", "strands") == \
+        "Too many turns."
+
+
+def test_a_crashed_agent_lambda_warns_the_user():
+    # An agent Lambda that crashes partway may already have acted
+    from utils import UNFINISHED_ERROR, invoke_runtime_lambda, runtime_failure_message
+    result = invoke_runtime_lambda(_lambda_client({"errorType": "Sandbox.Timedout"}, "Unhandled"),
+                                   "accelerator-strands-agent", {})
+    assert runtime_failure_message(result, "req-1", "strands").startswith(UNFINISHED_ERROR)

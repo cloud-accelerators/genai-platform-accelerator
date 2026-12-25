@@ -143,6 +143,9 @@ def test_runtime_error_writes_failed_and_returns_failed(monkeypatch):
     assert "Agent timed out" not in item["error"]
     assert item["requestId"] in item["error"]
     assert item["userId"] == "user-123"
+    # It didn't say which tools it had called, so one may have made a change
+    from utils import UNFINISHED_ERROR
+    assert item["error"].startswith(UNFINISHED_ERROR)
 
 
 def test_a_failed_runs_reported_tokens_count(monkeypatch):

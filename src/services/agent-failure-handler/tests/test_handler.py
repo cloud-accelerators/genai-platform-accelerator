@@ -114,5 +114,5 @@ def test_never_tells_the_user_to_retry():
         mock_db.return_value.Table.return_value = mock_table
         handler.handler(_make_event(connection_id="conn-1", error_field="postProcessError"), _ctx())
     for message in (put_calls[0]["error"], posted[0]["error"]):
-        assert message == handler.FAILED_ERROR
+        assert message == handler.UNFINISHED_ERROR
         assert "retry" not in message.lower() and "check whether" in message.lower()

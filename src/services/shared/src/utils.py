@@ -3119,16 +3119,31 @@ def internal_error(event: dict, message: str = "An internal error occurred.", re
     return response
 
 
-def runtime_failure_message(runtime_result: dict, request_id: str) -> str:
+# What a user is told when a run fails after an agent may have called a tool
+# that makes a change (a booking, a ticket): asking again could make it twice.
+# The Strands container keeps its own copy, as it doesn't have these utils.
+UNFINISHED_ERROR = ("The answer couldn't be finished, and an action may already have been made. "
+                    "Check whether it was before asking again.")
+
+
+def runtime_failure_message(runtime_result: dict, request_id: str, runtime: str) -> str:
     """What a caller is told when a runtime fails; its own error goes to the log.
 
     A runtime's ``error`` can name models, functions and AWS errors, so it's never
     shown. One the user needs to act on goes in ``userError`` as well.
+
+    Asking again is suggested only when the run can't have made a change: a
+    simple-rag run, or an agent run whose ``steps`` show document search alone.
+    Any other failure, including an agent that crashed before saying what it did,
+    warns the user to check first, so a new way of failing is safe by default.
     """
     logger.error("runtime_failed", extra=dict(request_id=request_id, runtime_error=runtime_result.get("error")))
-    return (runtime_result.get("userError")
-            or "The request couldn't be completed. Please try again. If it keeps failing, "
-               f"give your administrator this request ID: {request_id}")
+    if runtime_result.get("userError"):
+        return runtime_result["userError"]
+    if runtime != "simple-rag" and used_tools_beyond_search(runtime_result.get("steps")):
+        return f"{UNFINISHED_ERROR} If you need help, give your administrator this request ID: {request_id}"
+    return ("The request couldn't be completed. Please try again. If it keeps failing, "
+            f"give your administrator this request ID: {request_id}")
 
 
 def error(message: str, status_code: int = 500, details: Any = None) -> dict:

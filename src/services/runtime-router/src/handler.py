@@ -792,7 +792,7 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
         # A failed run's tokens are paid for too, when it reports them
         _cost_enforcer.record_usage(user_id, tokens_used(runtime_result), use_case_id)
         metrics.add_metric("RuntimeErrors", MetricUnit.Count, 1)
-        return internal_error(event, runtime_failure_message(runtime_result, request_id), request_id)
+        return internal_error(event, runtime_failure_message(runtime_result, request_id, runtime), request_id)
 
     answer  = runtime_result.get("answer", "")
     sources = runtime_result.get("sources", [])
