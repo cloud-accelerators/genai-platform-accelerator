@@ -81,7 +81,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     super(scope, id, props);
     Object.entries(props.tags).forEach(([k, v]) => cdk.Tags.of(this).add(k, v));
 
-    const { foundationOutputs: fo, config } = props;
+    const { foundationOutputs: fo, securityOutputs: so, config } = props;
     // In the VPC with serviceNetwork "vpc", like Orchestration: these Lambdas
     // read document chunks, questions and answers (ADR-021)
     const lambdaDefaults = { ...LAMBDA_DEFAULTS, ...lambdaNetwork(fo.vpc, fo.lambdaSg) };
@@ -153,7 +153,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       code: serviceCode("../services/llm-judge"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: env,
+      environment: { ...env, JUDGE_GUARDRAIL_ID: so.judgeGuardrail.id },
       description: "Validates AI response against source documents using a second model",
     });
     fo.metricsTable.grantReadWriteData(llmJudgeFn);
@@ -164,6 +164,11 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       sid: "BedrockInvoke",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: bedrockModelResources(this, config),
+    }));
+    llmJudgeFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockApplyJudgeGuardrail",
+      actions: ["bedrock:ApplyGuardrail"],
+      resources: [so.judgeGuardrail.arn],
     }));
 
     // ── Lambda: Quality Exception ───────────────────────────────────────────

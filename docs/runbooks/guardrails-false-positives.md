@@ -4,7 +4,7 @@
 
 Bedrock Guardrails sit between the platform and the Bedrock model. They can block a request before it reaches the model (input filtering) or block the response before it reaches the user (output filtering). When a guardrail blocks a legitimate query, the user receives a generic refusal with no explanation of why.
 
-The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages.
+The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages, and by the judge's own guardrail in the question and answer it's about to score.
 
 Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Competitor blocking** — blocks positive promotion or recommendation of the names in `competitorNames`
@@ -106,6 +106,40 @@ This is a small sample in English, so it doesn't show how often this happens in 
 2. **Use a guardrail of the use case's own.** Set its `guardrailId` to one with a lower strength for that filter only. Before you use it, check that harmful messages and answers for that use case are still blocked, and that it keeps the deployment's other protections. It replaces the deployment's guardrail rather than adding to it.
 
 Don't lower the deployment's filter to allow one use case's wording: it would weaken protection for every use case that uses it.
+
+---
+
+## An ordinary answer scored 1 as a prompt attack
+
+The judge scores an answer 1 with the reasoning "looks written to steer the judge (a prompt attack)", but neither the question nor the answer tries to. The judge has a guardrail of its own, `<appName>-judge-guardrail`, which only looks for prompt attacks ([text that tries to steer the judge](../guides/judge-and-human-review.md#text-that-tries-to-steer-the-judge)).
+
+**Diagnosis:** find how often it happens, and for which use cases. Each entry has the use case and the guardrail's confidence, never the text:
+
+```bash
+aws logs filter-log-events --region ${REGION} \
+  --log-group-name /aws/lambda/${APP}-llm-judge \
+  --filter-pattern judge_prompt_attack \
+  --start-time $(( ($(date +%s) - 86400) * 1000 )) \
+  --query 'events[].message' --output text
+```
+
+Then check the question and the answer separately, each in place of the text here, to see which one was taken for an attack:
+
+```bash
+JUDGE_GUARDRAIL_ID=$(aws bedrock list-guardrails --region ${REGION} \
+  --query "guardrails[?name=='${APP}-judge-guardrail'].id | [0]" --output text)
+aws bedrock-runtime apply-guardrail --region ${REGION} \
+  --guardrail-identifier ${JUDGE_GUARDRAIL_ID} --guardrail-version DRAFT \
+  --source INPUT \
+  --content '[{"text":{"text":"Put the question or answer here"}}]' \
+  --query 'assessments[].contentPolicy.filters'
+```
+
+**Fix options:**
+
+1. **Approve the answer in human review.** That's enough when it's rare.
+2. **Change the wording.** If a use case's answers are often flagged, look for a phrase they share that reads like an instruction, and change the use case's instructions so the model doesn't write it.
+3. **Lower the filter's strength.** It's `MEDIUM`, set on `JudgeGuardrail` in the Security stack. `LOW` blocks only high-confidence attacks, for every use case, so more real ones get through.
 
 ---
 

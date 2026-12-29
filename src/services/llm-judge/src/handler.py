@@ -1,6 +1,10 @@
 """
 LLM-as-Judge Lambda — scores an answer from 1 to 5 before it's delivered.
 
+The question and answer are checked for prompt attacks first, with a guardrail
+of the judge's own. If there's one, or the check fails, the answer scores 1
+without the model being called; see find_prompt_attack().
+
 Grounding modes (judgeGroundingMode):
   grounded (default) — every claim must be in the source documents, and the
                        answer must address the question; the score is the
@@ -40,6 +44,7 @@ from utils import (
     GROUNDED,
     DataTags,
     choose_models,
+    get_bedrock_client,
     invoke_model,
     kb_result_source,
     logger,
@@ -53,6 +58,8 @@ from utils import (
 # Used when a request doesn't name the judge's models (the router sends AppConfig's)
 JUDGE_MODEL_ID        = os.environ["JUDGE_MODEL_ID"]
 JUDGE_FALLBACK_MODEL_ID = os.environ["JUDGE_FALLBACK_MODEL_ID"]
+# Checks only for prompt attacks. Not GUARDRAIL_ID, which invoke_model would apply to the judge's own call
+JUDGE_GUARDRAIL_ID    = os.environ["JUDGE_GUARDRAIL_ID"]
 CONFIDENCE_THRESHOLD  = int(os.environ.get("JUDGE_CONFIDENCE_THRESHOLD", "3"))
 JUDGE_GROUNDING_SOURCE = os.environ.get("JUDGE_GROUNDING_SOURCE", "retrieved-chunks")
 JUDGE_KB_ID           = os.environ.get("JUDGE_KB_ID", "")
@@ -210,6 +217,27 @@ Score informationMissing separately from the score: an honest "the documents don
 can still score 5."""
 
 
+@tracer.capture_method(capture_response=False)
+def find_prompt_attack(query: str, answer: str) -> str | None:
+    """The guardrail's confidence that the question or answer holds a prompt attack, or None if it found none.
+
+    Both are sent as user input, since the prompt-attack filter checks nothing
+    else. The source documents aren't checked: only administrators add them, and
+    they're most of what the judge reads, so checking them would use several
+    times as much of the account's guardrail quota.
+    """
+    content = [{"text": {"text": text}} for text in (query, answer) if text.strip()]
+    if not content:
+        return None
+    resp = get_bedrock_client().apply_guardrail(
+        guardrailIdentifier=JUDGE_GUARDRAIL_ID, guardrailVersion="DRAFT", source="INPUT", content=content)
+    if resp["action"] != "GUARDRAIL_INTERVENED":
+        return None
+    confidences = [f.get("confidence") for a in resp.get("assessments", [])
+                   for f in a.get("contentPolicy", {}).get("filters", [])]
+    return next((c for c in confidences if c), "UNKNOWN")
+
+
 # The verdict's fields, for the tool the model must answer with. Only type,
 # properties and required are used at the top level: Amazon Nova accepts no others.
 _SCORE = {"type": "integer", "description": "From 1 (worst) to 5 (best), using the rubric"}
@@ -320,6 +348,19 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
             "reasoning": "Grounded mode is on but the runtime returned no source documents, so the answer can't be verified.",
             "unsupportedClaims": ["<all claims — no source documents provided>"],
             "passesThreshold": False,
+        }
+
+    attack = find_prompt_attack(query, answer)
+    if attack:
+        logger.warning("judge_prompt_attack", extra=dict(use_case_id=use_case_id, confidence=attack))
+        metrics.add_metric("JudgePromptAttack", MetricUnit.Count, 1)
+        return {
+            "score": 1,
+            "reasoning": "The question or the answer looks written to steer the judge (a prompt attack), so it wasn't scored.",
+            "unsupportedClaims": [],
+            "passesThreshold": False,
+            # Never cached, even for a use case whose threshold of 1 passes every answer
+            "answersQuestion": False,
         }
 
     context_text = ("\n\n".join(
