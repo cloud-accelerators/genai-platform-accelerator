@@ -6,6 +6,8 @@ Demonstrates the pattern for a Strands use case that:
   - Continues the conversation from conversationHistory
   - Returns the standard RuntimeResult shape including chunks
   - Passes chunks back so LLM-as-Judge can verify grounding
+  - Tags what its tools return as information, so an instruction hidden in a
+    document is less likely to be followed
 
 To add more tools, define additional @tool functions and register them
 in the tools list passed to Agent().
@@ -25,9 +27,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from strands import Agent, tool
+from strands.hooks import AfterToolCallEvent
 from strands.models import BedrockModel
 from strands.types.content import Message
 from utils import (
+    DataTags,
     get_lambda_client,
     history_messages,
     knowledge_index,
@@ -132,15 +136,23 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # agent's own earlier replies aren't checked as if the user wrote them
         history = history_messages(event.get("conversationHistory"), guarded=bool(guardrail_id))
         prompt = user_content(query, True) if guardrail_id else query
+        tags = DataTags()
+        # In a pipeline, the rule for the tags around the earlier steps' answers in the question
+        rules = [r for r in (event.get("stepContextRule"), tags.tool_rule) if r]
+
+        def tag_result(event: AfterToolCallEvent) -> None:
+            event.result = cast("Any", tags.tag_tool_result(cast("dict", event.result)))
+
         agent = Agent(
             model=model,
-            system_prompt=with_privacy_note(SYSTEM_PROMPT),
+            system_prompt="\n\n".join([with_privacy_note(SYSTEM_PROMPT), *rules]),
             tools=[search_knowledge_base],
             # The conversation so far, so a follow-up question keeps its context
             messages=cast("list[Message]", history),
             # Strands prints answers to the log by default
             callback_handler=None,
         )
+        agent.add_hook(tag_result, AfterToolCallEvent)
 
         # The platform can't limit an agent Lambda's turns, so it sets its own limit.
         # Strands returns what it has so far when it's reached, which isn't an answer.

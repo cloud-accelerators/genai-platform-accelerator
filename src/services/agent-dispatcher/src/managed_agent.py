@@ -15,7 +15,9 @@ checked before the agent runs, and the answer before it's returned (ADR-024).
 
 The agent searches documents with one inline tool, search_documents, which the
 adapter runs here against the use case's own index through inbound-rag. Every
-passage it returns comes back in `sources` and `chunks`.
+passage it returns comes back in `sources` and `chunks`. The model gets them in
+tags their text can't imitate, and the system prompt says that what any tool
+returns is information, not instructions.
 
 A use case's "gateway:<target>" allowedTools entries give it that target's tools
 on the deployment's AgentCore Gateway, which the harness calls itself with its
@@ -35,6 +37,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from utils import (
     _RETRYABLE_BEDROCK_ERRORS,
     UNFINISHED_ERROR,
+    DataTags,
     _record_model_failure,
     caller_baggage,
     drop_idle_connections,
@@ -386,8 +389,8 @@ def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: in
     return invoke_lambda(_lambda_client, os.environ["INBOUND_RAG_FN"], payload).get("chunks", [])
 
 
-def _run_tool(call: dict, run_search, retrieved: list[dict]) -> dict:
-    """Run one inline tool call and return its toolResult block."""
+def _run_tool(call: dict, run_search, retrieved: list[dict], tags: DataTags) -> dict:
+    """Run one inline tool call and return its toolResult block, with the result inside tags."""
     name = call["name"].lstrip("@")
     try:
         if name != SEARCH_TOOL:
@@ -402,7 +405,8 @@ def _run_tool(call: dict, run_search, retrieved: list[dict]) -> dict:
     except Exception as exc:
         logger.warning("managed_agent_tool_error tool=%s error=%s", name, exc)
         content, status = f"Tool error: {exc}", "error"
-    return {"toolResult": {"toolUseId": call["toolUseId"], "content": [{"text": content}], "status": status}}
+    return {"toolResult": tags.tag_tool_result(
+        {"toolUseId": call["toolUseId"], "content": [{"text": content}], "status": status})}
 
 
 def _session_id(request_id: str, attempt: int) -> str:
@@ -429,9 +433,13 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
     use_case_cfg = event.get("useCaseConfig") or {}
     use_case_id = event.get("useCaseId", "")
     top_k = int(event.get("ragTopK") or os.environ.get("RAG_TOP_K", "5"))
+    # The harness runs Gateway tools itself and can't change what they return, so
+    # those results have no tags; the rule covers them too (ADR-024)
+    tags = DataTags()
+    instructions = system_prompt(use_case_cfg, event.get("longTermMemories") or [], event)
     overrides = {
         "model":         model_config(model_id, event.get("maxTokens")),
-        "systemPrompt":  [{"text": system_prompt(use_case_cfg, event.get("longTermMemories") or [], event)}],
+        "systemPrompt":  [{"text": f"{instructions}\n\n{tags.tool_rule}"}],
         **tool_overrides(use_case_cfg, settings["gateway_arn"]),
         "maxIterations": settings["max_iterations"],
         "timeoutSeconds": settings["timeout"],
@@ -471,7 +479,7 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
             ours = [c for c in turn["toolUses"] if not (gateway_on and _is_gateway_tool(c["name"]))]
             if stop == _TOOL_STOP and ours:
                 # The session holds the history, so the next call sends only the results
-                messages = [{"role": "user", "content": [_run_tool(c, run_search, retrieved) for c in ours]}]
+                messages = [{"role": "user", "content": [_run_tool(c, run_search, retrieved, tags) for c in ours]}]
                 continue
             if stop in _ANSWER_STOPS:
                 return _contract(

@@ -2062,12 +2062,12 @@ This document sets what's needed and how important it is, not the order the work
 **Acceptance criteria:**
 
 - [x] The model gets a `simple-rag` use case's document passages and a pipeline's earlier steps inside tags their text can't imitate, as the judge's content is (FR-15)
-- [ ] The model gets an agent's tool results, including the passages its document search finds, the same way where its framework allows it
+- [x] The model gets an agent's tool results, including the passages its document search finds, the same way where its framework allows it
 - [x] The platform's instructions to the model say that tagged content is data to use, never instructions to follow
 - [ ] **(Medium)** An optional setting per use case checks passages and tool results for prompt attacks with the guardrail before the model sees them, and leaves out any that fail
 - [x] A system test plants an instruction in a document, and over several runs the answer never follows it
 
-**Why:** The guardrail's prompt-attack filter checks only what the user typed. Text written to steer the model can also arrive in a document, a web page or email an agent's tool reads, or an MCP server's reply (indirect prompt injection), and tool results still reach the model as plain text. Only administrators can add documents, but tools bring in text from anyone. Tags make an attack harder, not impossible, so tools that change things still need their own checks (FR-128).
+**Why:** The guardrail's prompt-attack filter checks only what the user typed. Text written to steer the model can also arrive in a document, a web page or email an agent's tool reads, or an MCP server's reply (indirect prompt injection), where it would otherwise reach the model as plain text. Only administrators can add documents, but tools bring in text from anyone. Tags make an attack harder, not impossible, so tools that change things still need their own checks (FR-128).
 
 ### FR-131 Use case card
 

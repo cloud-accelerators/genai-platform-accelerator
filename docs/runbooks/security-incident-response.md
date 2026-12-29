@@ -174,7 +174,7 @@ aws logs filter-log-events \
 - Delete the affected use case's index in its vector store (S3 Vectors or OpenSearch Serverless), which ingestion re-creates; for a Knowledge Base use case, start a sync after removing the document
 - Re-ingest clean documents
 
-**4. If attempts continue, don't rely on the guardrail alone.** Its prompt-attack filter is already at its highest strength, but it checks users' messages, not retrieved documents. No guardrail setting protects against instructions hidden in a document. `simple-rag` marks documents as information for the model, not instructions, which makes such an attack harder but not impossible; agents' tool results aren't marked.
+**4. If attempts continue, don't rely on the guardrail alone.** Its prompt-attack filter is already at its highest strength, but it checks users' messages, not retrieved documents. No guardrail setting protects against instructions hidden in a document. The platform marks documents and agents' tool results as information for the model, not instructions, which makes such an attack harder but not impossible.
 - **In users' messages:** disable the accounts involved ([managing users](managing-users.md))
 - **In a document:** deregister the affected use case until its documents are clean (step 3), and check who uploaded them. Anyone in an administrator group can upload documents, and so can anyone with write access to the knowledge bucket
 
