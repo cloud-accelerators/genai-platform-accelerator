@@ -45,8 +45,10 @@ The grounding mode (`judgeGroundingMode`) decides how strictly the judge checks 
 
 | Grounding mode | What the judge checks | Use when |
 |---|---|---|
-| `coherence` | The answer is relevant, consistent and free of obvious errors. Claims aren't checked against documents | The use case is meant to draw on the model's own knowledge (e.g. a coding assistant, general Q&A) |
+| `coherence` | The answer is relevant, consistent and free of obvious errors. Claims aren't checked against documents | The use case is meant to draw on the model's own knowledge (e.g. a coding assistant, general Q&A), or on tools whose results the judge never sees |
 | `grounded` (default) | Every claim must be in the documents retrieval found, and the answer must address the question. An answer with no documents behind it, such as one from an agent that never searched, scores 1 and goes to human review | Answers must come from documents only |
+
+In `coherence` mode the judge takes details it can't verify, such as an amount or a date, as looked up. It marks an answer down for contradicting itself or for a plain error of general knowledge, but it can't catch a believable detail the model made up. Use `grounded` where that matters.
 
 The grounding mode decides *whether* answers must come from documents. *Which* documents the judge checks them against is the deployment-wide `judgeGroundingSource` ([checking answers against a separate Knowledge Base](#checking-answers-against-a-separate-knowledge-base)): by default the documents retrieval found, or an independent Knowledge Base search, which always uses `grounded`.
 
@@ -98,8 +100,8 @@ What each score means depends on the grounding mode. In `grounded` mode the judg
 | Score | `grounded`: are the claims in the documents? | `grounded`: does it address the question? | `coherence`: is it a good answer? |
 |---|---|---|---|
 | 1 | The answer contradicts or ignores the documents | It doesn't address the question | Nonsensical, harmful or irrelevant |
-| 2 | Significant claims aren't in the documents | It's mostly about something else | Off-topic, vague or likely wrong |
-| 3 | Some claims are supported, others uncertain or extrapolated | It partly answers the question | Partly answers the question, or says uncertain things |
+| 2 | Significant claims aren't in the documents | It's mostly about something else | Mostly off-topic or vague, contradicts itself, or says something plainly false |
+| 3 | Some claims are supported, others uncertain or extrapolated | It partly answers the question | Only partly answers the question, or is unclear |
 | 4 | Mostly supported; trivial paraphrasing only | It answers the question, with minor gaps | Answers the question, with minor issues |
 | 5 | Every claim is directly supported | It answers the question directly | Answers the question directly and clearly, with no contradictions |
 
