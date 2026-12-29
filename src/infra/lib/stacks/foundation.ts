@@ -60,7 +60,9 @@ export interface FoundationOutputs {
   executeApiVpcEndpointId?: string;
   /** The Landing Zone VPC the Lambdas run in; unset with `serviceNetwork: "public"`. */
   vpc?: ec2.IVpc;
+  /** Has a stream of every change, which Orchestration's use case history Lambda reads. */
   useCaseRegistryTable: dynamodb.Table;
+  useCaseHistoryTable: dynamodb.Table;
   conversationTable: dynamodb.Table;
   wsConnectionsTable: dynamodb.Table;
   costBudgetTable: dynamodb.Table;
@@ -312,6 +314,18 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      // Every change, whatever made it, with the use case before and after (ADR-030)
+      stream: dynamodb.StreamViewType.NEW_AND_OLD_IMAGES,
+      ...tableEncryption(dataKey),
+    });
+
+    // Every change to a use case's settings, kept for good
+    const useCaseHistoryTable = new dynamodb.Table(this, "UseCaseHistoryTable", {
+      tableName: names.name("use-case-history"),
+      partitionKey: { name: "useCaseId", type: dynamodb.AttributeType.STRING },
+      sortKey:      { name: "changeId",  type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       ...tableEncryption(dataKey),
     });
 
@@ -527,6 +541,7 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       executeApiVpcEndpointId: network?.executeApiVpcEndpointId,
       vpc: network?.vpc,
       useCaseRegistryTable,
+      useCaseHistoryTable,
       conversationTable,
       costBudgetTable,
       ingestionTable,

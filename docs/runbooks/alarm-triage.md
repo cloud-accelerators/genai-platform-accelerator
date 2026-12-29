@@ -105,6 +105,7 @@ To stop the alarms without a NAT, the deployment needs a VPC endpoint for each s
 | `<appName>-prompt-resolve-failed` | A use case's prompt ID or version doesn't exist or was deleted, a permission change, throttling or, with `serviceNetwork: "vpc"`, no route out | The `bedrock_prompt_resolve_error` entry, which names the prompt and version | [Prompts can't be fetched](#prompts-cant-be-fetched) |
 | `<appName>-rerank-failures` | The rerank model is retired, not offered in `rerankRegion`, or not enabled in the account there, a permission change, throttling or, with `serviceNetwork: "vpc"`, no route out | The `rerank_failed` entry in the `<appName>-inbound-rag` log | [Reranking failed](#reranking-failed) |
 | `<appName>-runtime-router-errors` | The router crashed or timed out: a bad deploy, a permission or network error, or a slow model taking it past its timeout | The router's log for `Task timed out` and errors | [API errors and router errors](#api-errors-and-router-errors) |
+| `<appName>-use-case-history-dlq-messages` | The history Lambda couldn't write to its table: a permission or key policy change, throttling, a bad deploy, or a change too big for one record | `use_case_change_not_recorded` in the `<appName>-use-case-history` log. Recover the change within 24 hours | [Use case changes not recorded](#use-case-changes-not-recorded) |
 | `<appName>-use-case-model-not-allowed` | A use case's model was taken out of `allowedModelIds`, or its prompt router was removed from `promptRouters`, switched off in AppConfig, or is on a runtime that doesn't route | The model lifecycle check's daily email names each use case and why | [A use case's model can't be used](#a-use-cases-model-cant-be-used) |
 
 ---
@@ -251,6 +252,42 @@ A use case whose model isn't allowed, or whose prompt router can't be used, keep
 - **Its prompt router can't be used:** see [When a router can't be used](../guides/intelligent-prompt-routing.md#when-a-router-cant-be-used).
 
 The alarm counts each question answered with another model, so it goes back to `OK` once an hour passes with none.
+
+---
+
+## Use case changes not recorded
+
+The `<appName>-use-case-history` Lambda adds each change to a use case to its history, from the registry table's stream. A change it couldn't record after 10 retries leaves a message in `<appName>-use-case-history-dlq`. The use case itself was changed and works as set; only its history is missing the change. The message says where the change is in the stream, not what it was, and **the stream keeps it for only 24 hours**, so do this the same day.
+
+1. **Find the error.** Search the Lambda's log for `use_case_change_not_recorded`.
+2. **Fix the cause:**
+   - `AccessDeniedException`: the role lost access to the table or, with `kmsEncryptionKey`, the key. Deploy Orchestration again.
+   - `ProvisionedThroughputExceededException` or `ThrottlingException`: usually clears by itself.
+   - `ValidationException` saying the item is too big: the use case's settings, held twice, are over DynamoDB's 400 KB limit. This change can't be recorded; make its settings smaller.
+3. **Record the missed changes.** This reads the stream from the first missed change and sends what it finds to the Lambda. Changes already recorded aren't added twice:
+
+   ```bash
+   DLQ_URL=$(aws sqs get-queue-url --queue-name ${APP}-use-case-history-dlq --query QueueUrl --output text)
+   aws sqs receive-message --queue-url "$DLQ_URL" --query "Messages[0].Body" --output text > missed.json
+   ITERATOR=$(aws dynamodbstreams get-shard-iterator --shard-iterator-type AT_SEQUENCE_NUMBER \
+     --stream-arn "$(jq -r .DDBStreamBatchInfo.streamArn missed.json)" \
+     --shard-id "$(jq -r .DDBStreamBatchInfo.shardId missed.json)" \
+     --sequence-number "$(jq -r .DDBStreamBatchInfo.startSequenceNumber missed.json)" \
+     --query ShardIterator --output text)
+   aws dynamodbstreams get-records --shard-iterator "$ITERATOR" --output json | jq '{Records}' > records.json
+   aws lambda invoke --function-name ${APP}-use-case-history --cli-binary-format raw-in-base64-out \
+     --payload file://records.json result.json
+   cat result.json
+   ```
+
+   `{"batchItemFailures": []}` means they're recorded. Anything else means the cause isn't fixed yet. `TrimmedDataAccessException` means the 24 hours have passed.
+4. **Clear the queue**, once every message in it is dealt with, and the alarm goes back to `OK`. Then delete the three files, which hold the use case's settings:
+
+   ```bash
+   aws sqs purge-queue --queue-url "$DLQ_URL"
+   ```
+
+A change that can't be recovered leaves a gap: the next change's `before` still shows the settings it left, but not who made it or when.
 
 ---
 

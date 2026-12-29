@@ -43,7 +43,7 @@ def test_a_registered_use_case_cant_be_deleted(api, used):
     assert status == 409 and "Deregister" in body["error"], body
 
 
-def test_a_deregistered_use_case_is_deleted_with_its_data(deployment, api, used):
+def test_a_deregistered_use_case_is_deleted_with_its_data(deployment, api, used, test_user_id):
     assert api.call("DELETE", f"/registry/{USE_CASE}")[0] == 200
     status, started = api.call("POST", f"/registry/{USE_CASE}/deletion")
     assert status == 202, started
@@ -73,3 +73,14 @@ def test_a_deregistered_use_case_is_deleted_with_its_data(deployment, api, used)
     status, listing = api.call("GET", "/registry?includeDeregistered=true")
     assert status == 200, listing
     assert any(d["deletedUseCaseId"] == USE_CASE and d["status"] == "COMPLETE" for d in listing["deletions"])
+
+    # Kept: the history of its changes, which ends with its deletion a few seconds later
+    deadline = time.monotonic() + 90
+    changes: list[dict] = []
+    while (not changes or changes[0]["kind"] != "deleted") and time.monotonic() < deadline:
+        time.sleep(3)
+        status, history = api.call("GET", f"/registry/{USE_CASE}/changes")
+        assert status == 200, history
+        changes = history["changes"]
+    assert changes[0]["kind"] == "deleted" and changes[0]["changedBy"] == test_user_id, changes[0]
+    assert changes[1]["kind"] == "deregistered", changes[1]

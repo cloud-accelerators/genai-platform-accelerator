@@ -240,14 +240,17 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
 
     // A message stays in a dead-letter queue until someone redrives or deletes
     // it, so these stay in ALARM until then
-    const dlqAlarm = (id: string, queue: string, runbook: string) =>
+    const dlqAlarm = (id: string, queue: string, runbook: string, holds = "messages that failed 3 times") =>
       alarmOnFailures(id, `${queue}-messages`, new cloudwatch.Metric({
         namespace: "AWS/SQS", metricName: "ApproximateNumberOfMessagesVisible",
         dimensionsMap: { QueueName: names.name(queue) },
         statistic: "Maximum", period: cdk.Duration.minutes(5),
-      }), 1, `The ${names.name(queue)} dead-letter queue holds messages that failed 3 times. See ${runbook}`);
+      }), 1, `The ${names.name(queue)} dead-letter queue holds ${holds}. See ${runbook}`);
     dlqAlarm("IngestionDlqMessages", "ingestion-dlq", "docs/runbooks/document-ingestion-failures.md");
     dlqAlarm("FeedbackDlqMessages", "feedback-dlq", "docs/runbooks/feedback-loop-failures.md");
+    dlqAlarm("UseCaseHistoryDlqMessages", "use-case-history-dlq",
+      "docs/runbooks/alarm-triage.md (Use case changes not recorded): they can be recovered for only 24 hours",
+      "use case changes that couldn't be added to their history");
 
     alarmOnFailures("CallerAssertionNotSigned", "caller-assertion-not-signed",
       platformMetric("CallerAssertionNotSigned", cdk.Duration.minutes(5)), 1,

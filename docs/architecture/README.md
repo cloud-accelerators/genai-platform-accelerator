@@ -116,14 +116,14 @@ Deploy order in production: `Foundation → Security → Knowledge → Orchestra
 | Layer | Components |
 |---|---|
 | **Security** | WAF, Cognito, API Gateway REST, API Gateway WebSocket, Bedrock Guardrails |
-| **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, documents, semantic-cache |
+| **Orchestration** | runtime-router, circuit-breaker, cost-enforcer, pre-validation, use-case-registry, use-case-history, documents, semantic-cache |
 | **Runtimes** | simple-rag *(sync)*, strands, managed-agent and pipeline *(async via SFN)* |
 | **Async Execution** | agent-dispatcher, async-postprocessor, query-status, `<appName>-agent-execution` SFN |
 | **Quality** | llm-judge, quality-exception, hitl-notifier, hitl-review-api, `<appName>-hitl-workflow` SFN |
 | **Knowledge** | ingestion, inbound-rag, S3 Vectors or OpenSearch Serverless, or Bedrock Knowledge Bases, S3 |
 | **Evaluation** | `model-eval` Lambda (Observability stack), asking each use case through the simple-rag runtime, judge model, a golden dataset per use case at `eval/{useCaseId}/golden-dataset.jsonl` |
 | **Frontend** | use-case-chat *(React/Vite)*, hitl-review *(React/Vite)*, frontend/shared *(npm lib)* |
-| **Storage** | DynamoDB (9 tables), S3 (knowledge and feedback buckets) |
+| **Storage** | DynamoDB (10 tables), S3 (knowledge and feedback buckets) |
 | **Observability** | CloudWatch EMF, X-Ray, the `platform-health` CloudWatch dashboard, alarms, nightly eval EventBridge schedule, `model-lifecycle` Lambda (daily retirement check); every alarm is listed in [Alarms and Metrics](../guides/alarms-and-metrics.md) |
 
 ---
@@ -139,6 +139,7 @@ Deploy order in production: `Foundation → Security → Knowledge → Orchestra
 | `<appName>-ingestion` | Document ingestion status | `documentId` |
 | `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}` · `sk=timestamp` |
 | `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` · index `byNamespace` (`namespace`, `ttl`) |
+| `<appName>-use-case-history` | Every change to a use case's settings, with who, when and the settings before and after; kept for good | `useCaseId` · `changeId` |
 | `<appName>-use-case-registry` | Use case configuration + runtime routing; also a record of each use case deleted for good, under `deletion#{useCaseId}#{startedAt}` | `useCaseId` |
 | `<appName>-ws-connections` | Active WebSocket connections for async result push (TTL 24 h) | `connectionId` |
 

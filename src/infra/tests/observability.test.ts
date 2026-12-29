@@ -491,7 +491,7 @@ describe('AcceleratorObservabilityStack', () => {
       expect(JSON.stringify(alarm.Properties.Dimensions)).toContain(':stateMachine:accelerator-hitl-workflow');
     });
 
-    it.each(['ingestion-dlq', 'feedback-dlq'])('alarms while the %s dead-letter queue holds a message', (queue) => {
+    it.each(['ingestion-dlq', 'feedback-dlq', 'use-case-history-dlq'])('alarms while the %s dead-letter queue holds a message', (queue) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
         AlarmName:  `accelerator-${queue}-messages`,
         Namespace:  'AWS/SQS',

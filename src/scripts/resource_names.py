@@ -14,7 +14,7 @@ _APP_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,18}[a-z0-9]$")
 
 # The DynamoDB tables the Foundation stack keeps when it's deleted
 KEPT_TABLE_KINDS = [
-    "semantic-cache", "metrics", "hitl-queue", "use-case-registry",
+    "semantic-cache", "metrics", "hitl-queue", "use-case-registry", "use-case-history",
     "conversations", "cost-budgets", "ingestion", "ws-connections",
 ]
 # The S3 buckets the Foundation stack keeps when it's deleted

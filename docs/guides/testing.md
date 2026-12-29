@@ -144,6 +144,7 @@ Tests that ask questions register their own use cases, `system-test`, `system-te
 | Lambda logs, X-Ray traces and Step Functions history | Kept for their retention periods |
 | Records of their deletions, which `system-test-delete` leaves on every run | Deleted, so they don't pile up. A real use case's deletion records are kept for good |
 | The test use cases' registry records | Deleted |
+| The test use cases' recorded changes | Deleted, apart from the entry that deleting each registry record adds a moment later, which the next run's clean-up deletes |
 | The test user and its files in `~/.accelerator` | Kept, so the next run doesn't set up MFA again |
 | The test user's AgentCore Memory: events and extracted memories, from every session | Deleted. AgentCore extracts memories a few minutes after each question, often after the run's clean-up, so the next run's clean-up deletes those |
 | Their chunks in a Bedrock Knowledge Base | Removed at the sync the clean-up starts |

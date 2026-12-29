@@ -60,7 +60,7 @@ About 150,000 questions a month, 90,000 of them answered by the model and 60,000
 | Amazon Bedrock (Claude Sonnet) | $800–2,000 | Highly dependent on how much is retrieved and how long answers are |
 | Amazon Bedrock (Titan Embeddings) | $2–5 | |
 | Bedrock Guardrails + Comprehend pre-validation | $200–300 | |
-| CloudWatch | $40–100 | Mostly custom metrics, at $0.30 a month for each metric and set of dimensions that receives data: the platform publishes about 100 metrics, many of them for each use case, so this grows with the number of use cases. Also 18 alarms at $0.10 each, and log ingestion |
+| CloudWatch | $40–100 | Mostly custom metrics, at $0.30 a month for each metric and set of dimensions that receives data: the platform publishes about 100 metrics, many of them for each use case, so this grows with the number of use cases. Also about 30 alarms at $0.10 each, and log ingestion |
 | DynamoDB (other) + WAF + API Gateway + Lambda | ~$30 | |
 | DynamoDB semantic cache lookups | $50–60 | At most: about 3,000 cached answers at this volume, all for one use case. It's less when they're spread over several |
 | KMS (caller assertion key) | ~$1–2 | The key, and a signature for each agent run |

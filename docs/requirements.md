@@ -71,7 +71,7 @@ This document sets what's needed and how important it is, not the order the work
 | ID | Feature | Area | Priority | Status |
 |---|---|---|---|---|
 | [FR&#8209;1](#fr-1-single-query-endpoint) | Single query endpoint | runtimes | Critical | Done |
-| [FR&#8209;2](#fr-2-use-case-registry) | Use case registry | runtimes | Critical | Partial |
+| [FR&#8209;2](#fr-2-use-case-registry) | Use case registry | runtimes | Critical | Done |
 | [FR&#8209;3](#fr-3-simple-rag-runtime) | Simple RAG runtime | runtimes | Critical | Partial |
 | [FR&#8209;4](#fr-4-strands-runtime) | Strands runtime | runtimes | High | Done |
 | [FR&#8209;5](#fr-5-pipeline-runtime) | Pipeline runtime | runtimes | Medium | Done |
@@ -247,7 +247,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-2 Use case registry
 
-**Priority:** Critical · **Status:** Partial · **Area:** runtimes
+**Priority:** Critical · **Status:** Done · **Area:** runtimes
 
 **Description:** Must let administrators add, change and retire use cases while the platform runs, checking each against what the deployment supports.
 
@@ -258,9 +258,9 @@ This document sets what's needed and how important it is, not the order the work
 - [x] Every question names a registered use case, and a document uploaded outside a use case's folder isn't indexed
 - [x] One setting, `deploymentType`, decides whether a deployment gets dev's rules or production's, never the environment name. Without it, production's apply
 - [x] New values of `ragTopK`, `maxTokens` and `maxConversationTurns` above their maximums are refused; use cases already above one keep working, and administrators see which
-- [ ] **(Medium)** Each change to a use case is kept, with who made it, when, and its settings before and after, and administrators can list a use case's changes
+- [x] Each change to a use case is kept, with who made it, when, and its settings before and after, and administrators can list a use case's changes
 
-**Why:** A new use case should take minutes, not a release. Without its past settings, nobody can say what a use case was set to when it gave an answer, or which change made its scores fall ([ADR-029]).
+**Why:** A new use case should take minutes, not a release. Without its past settings, nobody can say what a use case was set to when it gave an answer, or which change made its scores fall ([ADR-029], [ADR-030]).
 
 ### FR-3 Simple RAG runtime
 
@@ -2441,3 +2441,4 @@ The design envelope's [What it is not](design-envelope.md#what-it-is-not) and [E
 [ADR-026]: architecture/adr/ADR-026-no-guardrail-grounding-check.md
 [ADR-027]: architecture/adr/ADR-027-hybrid-search-and-reranking.md
 [ADR-029]: architecture/adr/ADR-029-responsible-ai-shared-responsibility.md
+[ADR-030]: architecture/adr/ADR-030-use-case-change-history.md

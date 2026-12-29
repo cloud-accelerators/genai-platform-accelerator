@@ -16,10 +16,11 @@ import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventsTargets from "aws-cdk-lib/aws-events-targets";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
-import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import { DynamoEventSource, SqsDlq, SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
 import * as agentcore from "aws-cdk-lib/aws-bedrockagentcore";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
@@ -51,7 +52,9 @@ import {
 } from "../caller-assertion";
 import { acknowledge } from "../nag";
 import { encryptServiceLogGroup } from "../log-groups";
-import { keyUseStatement, stateMachineEncryption, tableEncryption, warnStepFunctionsLogDelivery } from "../data-key";
+import {
+  keyUseStatement, queueEncryption, stateMachineEncryption, tableEncryption, warnStepFunctionsLogDelivery,
+} from "../data-key";
 
 /** Resources the Orchestration stack shares with the stacks deployed after it. */
 export interface OrchestrationOutputs {
@@ -1272,6 +1275,43 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       resources: [`arn:${partitionOf(this)}:lambda:${this.region}:${this.account}:function:${names.name("use-case-deletion")}`],
     }));
 
+    // ── Lambda: Use Case History ─────────────────────────────────────────────
+    // Records every change to a use case from the registry table's stream, so it
+    // covers the CDK use case constructs, which write to the table themselves, as
+    // well as the API (ADR-030). Administrators list them through the API.
+    const useCaseHistoryDlq = new sqs.Queue(this, "UseCaseHistoryDlq", {
+      queueName: names.name("use-case-history-dlq"),
+      retentionPeriod: cdk.Duration.days(14),
+      ...queueEncryption(fo.dataKey),
+      enforceSSL: true,
+    });
+    acknowledge(useCaseHistoryDlq, {
+      "AwsSolutions-SQS3": "It is a dead-letter queue: the registry stream's event source mapping sends it the changes " +
+        "that couldn't be recorded, and an alarm watches it",
+    });
+    const useCaseHistoryFn = new AcceleratorFunction(this, "UseCaseHistoryFn", {
+      ...vpcLambdaDefaults,
+      functionName: names.name("use-case-history"),
+      code: serviceCode("../services/use-case-history"),
+      handler: "src/handler.handler",
+      layers: [powertoolsLayer, sharedUtilsLayer(this)],
+      environment: { ...sharedEnv, USE_CASE_HISTORY_TABLE: fo.useCaseHistoryTable.tableName },
+      description: "Keeps every change to a use case's settings, and lists them for administrators",
+    });
+    fo.useCaseHistoryTable.grant(useCaseHistoryFn, "dynamodb:PutItem", "dynamodb:Query");
+    fo.useCaseHistoryTable.encryptionKey?.grantEncryptDecrypt(useCaseHistoryFn);
+    fo.useCaseRegistryTable.grantReadData(useCaseHistoryFn);
+    useCaseHistoryFn.addEventSource(new DynamoEventSource(fo.useCaseRegistryTable, {
+      // From the oldest change in the stream, so none is missed between the two stacks' deploys
+      startingPosition: lambda.StartingPosition.TRIM_HORIZON,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+      bisectBatchOnError: true,
+      // Later changes wait behind one that fails, and the stream keeps each for only 24 hours
+      retryAttempts: 10,
+      onFailure: new SqsDlq(useCaseHistoryDlq),
+    }));
+
     // ── Lambda: Knowledge Index (moves a use case's documents; finds orphaned indexes) ─
     // Started by the registry when a use case's index or backend changes, by
     // src/scripts/reingest_knowledge.py after the deployment's backend or embedding
@@ -1827,6 +1867,9 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
     const deletionResource = registryItemResource.addResource("deletion");
     deletionResource.addMethod("GET",  li(useCaseDeletionFn), authOpts);
     deletionResource.addMethod("POST", li(useCaseDeletionFn), authOpts);
+
+    // /registry/{useCaseId}/changes — administrators list what was changed, when and by whom
+    registryItemResource.addResource("changes").addMethod("GET", li(useCaseHistoryFn), authOpts);
 
     // ── Internal ALB + WAF (private-alb-waf mode only) ───────────────────────
     // An internal Application Load Balancer sits in front of the private API GW.
