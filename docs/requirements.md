@@ -2230,7 +2230,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 - [x] Models fail over (FR-22)
 - [x] Point-in-time recovery on the semantic cache, metrics, registry and conversations tables
-- [ ] **(Medium)** Point-in-time recovery on the review queue (and consider the ingestion table)
+- [x] Point-in-time recovery on the review queue. The ingestion table doesn't need it: uploading a document again rebuilds its record
 - [ ] A written restore procedure (FR-77)
 - [ ] A second Region (FR-72)
 
