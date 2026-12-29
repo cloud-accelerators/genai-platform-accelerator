@@ -125,6 +125,8 @@ So for a genuinely new use case, choose a new ID, or delete the old use case per
 
 Its reviews and their decisions are kept, its audit records until they expire, and the history of its changes for good: that holds its past settings, system prompts included, and the names of the administrators who changed them. A new use case with the same ID adds to the same history, starting with a `registered` entry. Its nightly evaluation scores stay in CloudWatch, which can't delete them, until they expire after 15 months; a new use case with the same ID adds to the same series, so its graph shows the old scores before its own. It's refused while one of its reviews is waiting for a reviewer: decide it first, or let it time out. The deletion runs in the background, usually within a few minutes, while ingestion removes each document; the console shows each step, and can be closed meanwhile. A record of the deletion is kept for good, listed under **Deleted** in the Status filter (or `GET /registry?includeDeregistered=true`): who started it, when, the use case's settings at the time, and how much went. It's stored apart from the use case, so it stays when a new use case is registered with the same ID; delete that one too and it gets a record of its own, listed beside the first, newest first.
 
+**Deleted by mistake?** Most of a use case can be brought back for a while: [Restoring Data](../runbooks/restoring-data.md#a-use-case-deleted-for-good).
+
 **If a deletion fails,** the use case stays deregistered and can't be changed or registered again; its **Deletion progress** button shows why. Fix the cause (often a permission, or a vector store that's unavailable) and choose **Delete permanently** again: it carries on where it stopped.
 
 ---

@@ -146,7 +146,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;74](#fr-74-bring-your-own-agent-framework) | Bring your own agent framework | runtimes | Low | Not&nbsp;started |
 | [FR&#8209;75](#fr-75-private-deployment-with-no-internet-egress) | Private deployment with no internet egress | infra | Medium | Not&nbsp;started |
 | [FR&#8209;76](#fr-76-load-test-against-the-scale-envelope) | Load test against the scale envelope | infra | High | Not&nbsp;started |
-| [FR&#8209;77](#fr-77-restore-procedure) | Restore procedure | infra | Low | Not&nbsp;started |
+| [FR&#8209;77](#fr-77-restore-procedure) | Restore procedure | infra | Low | Done |
 | [FR&#8209;78](#fr-78-semantic-cache-beyond-5000-entries) | Semantic cache beyond ~5,000 entries | runtimes | Medium | Partial |
 | [FR&#8209;79](#fr-79-pluggable-vector-store-extension-point) | Pluggable vector store extension point | knowledge | Medium | Not&nbsp;started |
 | [FR&#8209;80](#fr-80-other-vector-stores-through-a-bedrock-knowledge-base) | Other vector stores through a Bedrock Knowledge Base | knowledge | Low | Not&nbsp;started |
@@ -1304,16 +1304,16 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-77 Restore procedure
 
-**Priority:** Low · **Status:** Not started · **Area:** infra
+**Priority:** Low · **Status:** Done · **Area:** infra
 
 **Description:** Must document and rehearse how to bring the service back after data loss or a bad change.
 
 **Acceptance criteria:**
 
-- [ ] A runbook: DynamoDB tables from point-in-time recovery, S3 buckets from earlier versions, vector indexes by re-ingesting
-- [ ] Rehearsed on a deployment
+- [x] A runbook: DynamoDB tables from point-in-time recovery, S3 buckets from earlier versions, vector indexes by re-ingesting
+- [x] Rehearsed on a deployment
 
-**Why:** Point-in-time recovery restores into a new table, so getting back to service takes steps nobody has written down, and an untried recovery can't be relied on.
+**Why:** Point-in-time recovery restores into a new table, so getting back to service takes several steps, and an untried recovery can't be relied on.
 
 ### FR-78 Semantic cache beyond ~5,000 entries
 
@@ -2231,7 +2231,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 - [x] Models fail over (FR-22)
 - [x] Point-in-time recovery on the semantic cache, metrics, registry and conversations tables
 - [x] Point-in-time recovery on the review queue. The ingestion table doesn't need it: uploading a document again rebuilds its record
-- [ ] A written restore procedure (FR-77)
+- [x] A written restore procedure (FR-77)
 - [ ] A second Region (FR-72)
 
 **Why:** One model's outage or one mistaken delete shouldn't stop or lose the service; the review queue holds decisions nobody can recreate.

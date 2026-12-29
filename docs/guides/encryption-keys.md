@@ -63,7 +63,7 @@ Synth prints each statement, with its conditions, as a warning. With `create`, t
 
 DynamoDB uses `kms:CreateGrant` to give itself access to the key for its own background work.
 
-**Keep the key enabled.** A key that's disabled, scheduled for deletion or no longer allowed in its policy stops the deployment reading its own data: questions fail, uploads stop being indexed, logs stop being written and alarms stop sending email. DynamoDB archives a table it can't use for seven days, and a new table then has to be restored from the backup it makes.
+**Keep the key enabled.** A key that's disabled, scheduled for deletion or no longer allowed in its policy stops the deployment reading its own data: questions fail, uploads stop being indexed, logs stop being written and alarms stop sending email. DynamoDB archives a table it can't use for seven days, and a new table then has to be [restored from the backup it makes](../runbooks/restoring-data.md#a-whole-table).
 
 ## When a deployment is removed
 
