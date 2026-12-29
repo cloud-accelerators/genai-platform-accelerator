@@ -73,6 +73,7 @@ Use-case schema stored in DynamoDB:
     "enableReranking":          false,   # off: passages keep their search order; left out, the deployment's
     "rerankModelId":            "cohere.rerank-v3-5:0",  # one the deployment allows; left out, the deployment's
     "enableKeywordSearch":      false,   # off: search by meaning only; left out, on for OpenSearch Serverless
+    "enableContentCheck":       true,    # check passages and tool results for prompt attacks; off when left out
     "fallbackModelId":          "...",   # model tried when this use case's model fails
     "chunkStrategy":            "semantic",  # fixed | semantic | hierarchical (ingestion)
     "suggestedQuestions":       ["How many days of annual leave do I get?"],  # up to 4, shown by chat UIs
@@ -283,6 +284,7 @@ OPTIONAL_SETTINGS = {
     "enableReranking":          _boolean,   # left out, on when the deployment has a rerank model
     "rerankModelId":            _rerank_model,  # left out, the deployment's rerank model
     "enableKeywordSearch":      _boolean,   # left out, on where the backend searches by keyword
+    "enableContentCheck":       _boolean,   # left out, off
     "fallbackModelId":          _text,
     "chunkStrategy":            _chunk_strategy,
     "suggestedQuestions":       _suggested_questions,

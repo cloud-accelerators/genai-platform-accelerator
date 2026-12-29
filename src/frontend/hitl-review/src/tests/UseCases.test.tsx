@@ -346,6 +346,15 @@ describe('UseCaseForm: every setting as an input', () => {
     await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableStreaming: after }));
   });
 
+  it('turns the content check on, off until then', async () => {
+    await edit(HR);
+    const check = screen.getByLabelText(/^content check/i) as HTMLInputElement;
+    expect(check.checked).toBe(false);
+    fireEvent.click(check);
+    save();
+    await waitFor(() => expect(updateUseCase).toHaveBeenCalledWith('hr-assistant', { enableContentCheck: true }));
+  });
+
   it('offers Reranking only when the deployment reranks, and saves it turned off', async () => {
     await edit(HR);
     expect(screen.queryByLabelText(/^reranking/i)).not.toBeInTheDocument();

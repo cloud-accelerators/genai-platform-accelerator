@@ -23,6 +23,11 @@ A use case turns this off with enableReranking: false, or chooses another rerank
 model with rerankModelId, which its runtime sends in the event; a model the
 deployment no longer allows is replaced by the deployment's. If reranking fails,
 the passages keep their search order.
+
+With enableContentCheck on, which a use case's runtime sends in the event, the
+passages found are checked for prompt attacks with CONTENT_GUARDRAIL_ID, and any
+that fail are left out, each logged with its source. If the check fails, so does
+the search: unchecked passages are never returned.
 """
 
 import os
@@ -36,7 +41,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    ATTACK_CHECK_CLIENT_CONFIG,
     REVIEWED_ANSWER,
+    find_attacks,
     get_embedding,
     get_vector_store,
     kb_result_source,
@@ -51,6 +58,8 @@ BEDROCK_KB_ID = os.environ.get("BEDROCK_KB_ID", "")
 # Unset (empty) means nothing is reranked
 RERANK_MODEL_ID = os.environ["RERANK_MODEL_ID"]
 RERANK_REGION   = os.environ["RERANK_REGION"]
+# Finds prompt attacks in passages, for the use cases that ask for it
+CONTENT_GUARDRAIL_ID = os.environ["CONTENT_GUARDRAIL_ID"]
 # How many passages to fetch for each one kept when reranking, and the most one
 # rerank call takes: 100 passages are billed as one query
 RERANK_CANDIDATES_PER_RESULT = 4
@@ -64,6 +73,7 @@ RERANK_CLIENT_CONFIG = Config(connect_timeout=2, read_timeout=5,
 
 _bedrock_agent_runtime = None
 _rerank_client         = None
+_guardrail_client      = None
 
 
 def _get_bedrock_agent_runtime():
@@ -80,6 +90,13 @@ def _get_rerank_client():
         _rerank_client = boto3.client("bedrock-agent-runtime", region_name=RERANK_REGION,
                                       config=RERANK_CLIENT_CONFIG)
     return _rerank_client
+
+
+def _get_guardrail_client():
+    global _guardrail_client
+    if _guardrail_client is None:
+        _guardrail_client = boto3.client("bedrock-runtime", config=ATTACK_CHECK_CLIENT_CONFIG)
+    return _guardrail_client
 
 
 def _sources(chunks: list[dict]) -> list[str]:
@@ -121,6 +138,22 @@ def rerank_chunks(query: str, chunks: list[dict], top_k: int, model_id: str | No
                                               latency_ms=round(elapsed_ms)))
     metrics.add_metric("RerankLatency", MetricUnit.Milliseconds, elapsed_ms)
     return reranked
+
+
+@tracer.capture_method(capture_response=False)
+def leave_out_attacks(chunks: list[dict]) -> list[dict]:
+    """The chunks in which the guardrail finds no prompt attack; raises if it can't check them."""
+    attacks = find_attacks(_get_guardrail_client(), CONTENT_GUARDRAIL_ID, [c["text"] for c in chunks])
+    kept = []
+    for chunk, confidence in zip(chunks, attacks, strict=True):
+        if confidence is None:
+            kept.append(chunk)
+        else:
+            # The source, never the text, so an administrator can find the document
+            logger.warning("passage_left_out", extra=dict(source=chunk["source"], confidence=confidence))
+    if len(kept) < len(chunks):
+        metrics.add_metric("PassagesLeftOut", MetricUnit.Count, len(chunks) - len(kept))
+    return kept
 
 
 @tracer.capture_method
@@ -194,6 +227,8 @@ def handler(event: dict, context: LambdaContext) -> dict:
     rerank     = bool(RERANK_MODEL_ID) and event.get("enableReranking") is not False
     # Left out, a use case on a backend that searches by keyword does
     keyword    = event.get("enableKeywordSearch") is not False
+    # Off unless the use case turns it on
+    check      = event.get("enableContentCheck") is True
 
     if not query:
         return {"chunks": [], "sources": []}
@@ -203,12 +238,15 @@ def handler(event: dict, context: LambdaContext) -> dict:
         return {"chunks": [], "sources": [], "error": "indexName is required"}
 
     try:
-        if not rerank:
-            chunks, sources = retrieve_chunks(query, top_k, index_name, backend, keyword)
-            return {"chunks": chunks, "sources": sources}
-        candidates = min(max(top_k * RERANK_CANDIDATES_PER_RESULT, top_k), RERANK_MAX_CANDIDATES)
-        chunks, _  = retrieve_chunks(query, candidates, index_name, backend, keyword)
-        chunks     = rerank_chunks(query, chunks, top_k, rerank_model(event.get("rerankModelId")))
+        if rerank:
+            candidates = min(max(top_k * RERANK_CANDIDATES_PER_RESULT, top_k), RERANK_MAX_CANDIDATES)
+            chunks, _  = retrieve_chunks(query, candidates, index_name, backend, keyword)
+            chunks     = rerank_chunks(query, chunks, top_k, rerank_model(event.get("rerankModelId")))
+        else:
+            chunks, _  = retrieve_chunks(query, top_k, index_name, backend, keyword)
+        if check:
+            # Last, so only the passages the model would read are paid for
+            chunks = leave_out_attacks(chunks)
         return {"chunks": chunks, "sources": _sources(chunks)}
     except Exception:
         logger.exception("rag_retrieval_error")

@@ -35,6 +35,11 @@ export interface ManagedAgentUseCaseProps extends UseCaseListingProps, UseCaseAc
   allowedTools?: string[];
   /** A guardrail of its own, instead of the deployment's. */
   guardrailId?: string;
+  /**
+   * Check its documents' passages (not its Gateway tools' results) for prompt attacks, and leave
+   * out any that fail. Defaults to false.
+   */
+  enableContentCheck?: boolean;
   /** Its daily token budget, instead of the deployment's default. */
   dailyTokenBudget?: number;
   /** Whether answers are cached for other people who ask the same question. Defaults to false. */
@@ -68,6 +73,7 @@ export class ManagedAgentUseCase extends Construct {
     if (props.promptId)         item["promptId"]         = { S: props.promptId };
     if (props.promptId)         item["promptVersion"]    = { S: props.promptVersion ?? "1" };
     if (props.guardrailId)      item["guardrailId"]      = { S: props.guardrailId };
+    if (props.enableContentCheck !== undefined) item["enableContentCheck"] = { BOOL: props.enableContentCheck };
     if (props.dailyTokenBudget) item["dailyTokenBudget"] = { N: String(props.dailyTokenBudget) };
     Object.assign(item, listingAttributes(props.useCaseId, props));
     Object.assign(item, accessAttributes(props.useCaseId, props));

@@ -48,7 +48,7 @@ Pick the narrowest set that covers the change: a file or a few files, a folder, 
 | Changed | System tests |
 |---|---|
 | `runtime-router`, `circuit-breaker`, budgets in `utils.py` | `api/`, `runtimes/test_simple_rag.py`, `checks/test_use_case_budget.py`; failover and AppConfig: `operations/test_model_failover.py`, `operations/test_master_switches.py` |
-| `runtimes/simple-rag`, `inbound-rag`, `semantic-cache` | `runtimes/test_simple_rag.py`, `checks/test_semantic_cache.py` |
+| `runtimes/simple-rag`, `inbound-rag`, `semantic-cache` | `runtimes/test_simple_rag.py`, `checks/test_semantic_cache.py`; the content check: `checks/test_content_check.py` |
 | The Strands container (`runtimes/strands`), `agent-dispatcher`, `async-postprocessor` | `runtimes/` except `test_simple_rag.py` and `test_prompt_routing.py` (agents, pipelines, Gateway, MCP server, memory, caller identity, managed agents) |
 | `managed_agent.py` in `agent-dispatcher` | `runtimes/test_managed_agent.py`, which holds its Gateway and caller identity tests too, and `use_cases/test_airline.py` |
 | `pipeline-executor` | `runtimes/test_pipeline.py`, and the pipeline chains in `use_cases/test_examples.py` |

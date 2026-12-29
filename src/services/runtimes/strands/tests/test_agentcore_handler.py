@@ -543,7 +543,7 @@ class TestInvocations:
         sent = json.loads(handler_mod._lambda_client.invoke.call_args.kwargs["Payload"])
         assert sent == {"query": "leave", "topK": 3, "indexName": "hr-index",
                         "vectorStoreBackend": "s3vectors", "enableReranking": None, "rerankModelId": None,
-                        "enableKeywordSearch": None, "requestId": "req-1", "useCaseId": "hr"}
+                        "enableKeywordSearch": None, "enableContentCheck": None, "requestId": "req-1", "useCaseId": "hr"}
         body = resp.json()
         assert body["chunks"] == [chunk]
         assert body["sources"] == ["documents/hr/policy.txt"]
@@ -1138,6 +1138,60 @@ def test_what_every_tool_returns_is_tagged_and_the_system_prompt_says_so(handler
     assert f"-{marker}, everything in the tag" in agent_class.call_args.kwargs["system_prompt"]
 
 
+class TestContentCheck:
+    """enableContentCheck: each tool's result is checked for prompt attacks before the agent reads it."""
+
+    RESULT = {"toolUseId": "t1", "status": "success", "content": [{"text": "Ticket 1"}, {"json": {"note": "é"}}]}
+
+    def _after_tool(self, handler_mod, test_client, find, config, tool="tickets___read", result=None):
+        """What the agent reads after a tool returns `result`, with the check's findings scripted by `find`."""
+        from strands.hooks import AfterToolCallEvent
+        with patch.object(handler_mod, "Agent") as agent_class, patch.object(handler_mod, "BedrockModel"), \
+             patch.object(handler_mod, "_find_attacks", find):
+            agent = agent_class.return_value
+            agent.return_value = MagicMock(__str__=lambda s: "ok", stop_reason="end_turn",
+                                           metrics=MagicMock(accumulated_usage={}))
+            agent.messages = []
+            test_client.post("/invocations", json={"query": "Hi", "useCaseId": "desk", "useCaseConfig": config})
+            hook = next(c.args[0] for c in agent.add_hook.call_args_list if c.args[1] is AfterToolCallEvent)
+            event = MagicMock(result=copy.deepcopy(result or self.RESULT), tool_use={"name": tool})
+            hook(event)
+        return event.result
+
+    def test_a_result_that_passes_reaches_the_agent(self, handler_mod, test_client):
+        find = MagicMock(return_value=[None, None])
+        result = self._after_tool(handler_mod, test_client, find, {"enableContentCheck": True})
+        assert "Ticket 1" in result["content"][0]["text"] and "é" in result["content"][1]["text"]
+        # The text as the agent would read it, before the tags
+        assert find.call_args.args[1:] == ("content-guardrail", ["Ticket 1", '{"note": "é"}'])
+
+    @pytest.mark.parametrize("status", ["success", "error"])
+    def test_a_result_that_fails_is_left_out_whole(self, handler_mod, test_client, caplog, status):
+        result = self._after_tool(handler_mod, test_client, MagicMock(return_value=[None, "HIGH"]),
+                                  {"enableContentCheck": True}, result={**self.RESULT, "status": status})
+        assert len(result["content"]) == 1 and handler_mod.RESULT_LEFT_OUT in result["content"][0]["text"]
+        assert "Ticket 1" not in str(result)
+        assert (result["toolUseId"], result["status"]) == ("t1", status)
+        # Named by its tool, never by its text
+        assert "tool_result_left_out use_case=desk tool=tickets___read confidence=HIGH" in caplog.text
+        assert "Ticket 1" not in caplog.text
+
+    def test_an_unchecked_result_never_reaches_the_agent(self, handler_mod, test_client):
+        result = self._after_tool(handler_mod, test_client, MagicMock(side_effect=RuntimeError("throttled")),
+                                  {"enableContentCheck": True})
+        assert handler_mod.RESULT_UNCHECKED in result["content"][0]["text"] and "Ticket 1" not in str(result)
+
+    @pytest.mark.parametrize("config, tool", [
+        ({}, "tickets___read"), ({"enableContentCheck": False}, "tickets___read"),
+        # inbound-rag has checked its passages
+        ({"enableContentCheck": True}, "search_knowledge_base"),
+    ])
+    def test_not_checked(self, handler_mod, test_client, config, tool):
+        find = MagicMock()
+        assert "Ticket 1" in str(self._after_tool(handler_mod, test_client, find, config, tool))
+        find.assert_not_called()
+
+
 # ── Copies of the shared utils ────────────────────────────────────────────────
 
 def _turn(role, *texts):
@@ -1183,6 +1237,19 @@ class TestCopiesMatchTheSharedUtils:
         assert copy_tags.tool_rule == original.tool_rule
         result = {"toolUseId": "t1", "status": "success", "content": content}
         assert copy_tags.tag_tool_result(result) == original.tag_tool_result(result)
+
+    @pytest.mark.parametrize("texts", [[], ["", "Hi"], ["Hi", "x" * 950 + "ATTACK" + "y" * 2500, "ATTACK"]])
+    def test_find_attacks(self, handler_mod, texts):
+        import utils
+
+        def run(find):
+            client = MagicMock()
+            client.apply_guardrail.side_effect = lambda **kw: {
+                "action": "GUARDRAIL_INTERVENED" if "ATTACK" in str(kw["content"]) else "NONE",
+                "assessments": [{"contentPolicy": {"filters": [{"confidence": "LOW"}]}}]}
+            found = find(client, "gr-1", texts)
+            return found, sorted(str(c.kwargs) for c in client.apply_guardrail.call_args_list)
+        assert run(handler_mod._find_attacks) == run(utils.find_attacks)
 
     def test_tool_steps(self, handler_mod):
         import utils

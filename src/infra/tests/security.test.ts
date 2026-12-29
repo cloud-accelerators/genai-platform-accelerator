@@ -268,6 +268,15 @@ describe('AcceleratorSecurityStack', () => {
       expect(guardrail.Properties.ContentPolicyConfig.FiltersConfig)
         .toEqual([{ Type: 'PROMPT_ATTACK', InputStrength: 'MEDIUM', OutputStrength: 'NONE' }]);
     });
+
+    // No other policy, or personal details in documents would be masked and every check would cost more
+    it('checks passages and tool results with a guardrail that only looks for prompt attacks, at its strictest', () => {
+      const [guardrail] = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
+        .filter(g => g.Properties.Name === 'accelerator-content-guardrail');
+      expect(Object.keys(guardrail.Properties).filter(key => key.endsWith('PolicyConfig'))).toEqual(['ContentPolicyConfig']);
+      expect(guardrail.Properties.ContentPolicyConfig.FiltersConfig)
+        .toEqual([{ Type: 'PROMPT_ATTACK', InputStrength: 'HIGH', OutputStrength: 'NONE' }]);
+    });
   });
 });
 

@@ -25,6 +25,7 @@ import { ACCOUNT, REGION, TEST_ENV, TEST_TAGS, createTestApp } from './fixtures/
 
 const VECTOR_BUCKET     = `accelerator-vectors-${ACCOUNT}-${REGION}`;
 const JUDGE_GUARDRAIL_ARN = `arn:aws:bedrock:${REGION}:${ACCOUNT}:guardrail/judge-gr`;
+const CONTENT_GUARDRAIL_ARN = `arn:aws:bedrock:${REGION}:${ACCOUNT}:guardrail/content-gr`;
 const VECTOR_BUCKET_ARN = `arn:aws:s3vectors:${REGION}:${ACCOUNT}:bucket/${VECTOR_BUCKET}`;
 
 // withOpenSearch=false mimics the default s3vectors backend (vector bucket, no collection).
@@ -102,6 +103,7 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
     foundationOutputs: fo,
     securityOutputs:   {
       judgeGuardrail: { id: 'judge-gr', arn: JUDGE_GUARDRAIL_ARN },
+      contentGuardrail: { id: 'content-gr', arn: CONTENT_GUARDRAIL_ARN },
     } as unknown as SecurityOutputs,
   });
 
@@ -244,15 +246,23 @@ describe('AcceleratorKnowledgeStack', () => {
   });
 
   describe('Environment variables', () => {
-    it('llm-judge has its own guardrail, and may apply no other', () => {
+    it('llm-judge and inbound-rag each have a guardrail of their own, and may apply no other', () => {
       knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'accelerator-llm-judge',
         Environment: { Variables: Match.objectLike({ JUDGE_GUARDRAIL_ID: 'judge-gr' }) },
       });
-      const grants = Object.values(knowledgeTemplate.findResources('AWS::IAM::Policy'))
-        .flatMap(p => p.Properties.PolicyDocument.Statement as { Action: unknown; Resource: unknown }[])
-        .filter(s => JSON.stringify(s.Action).includes('bedrock:ApplyGuardrail'));
-      expect(grants.map(s => s.Resource)).toEqual([JUDGE_GUARDRAIL_ARN]);
+      knowledgeTemplate.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'accelerator-inbound-rag',
+        Environment: { Variables: Match.objectLike({ CONTENT_GUARDRAIL_ID: 'content-gr' }) },
+      });
+      const grants = Object.entries(knowledgeTemplate.findResources('AWS::IAM::Policy')).flatMap(([id, p]) =>
+        (p.Properties.PolicyDocument.Statement as { Action: unknown; Resource: unknown }[])
+          .filter(s => JSON.stringify(s.Action).includes('bedrock:ApplyGuardrail'))
+          .map(s => [id.replace(/ServiceRole.*/, ''), s.Resource]));
+      expect(Object.fromEntries(grants)).toEqual({
+        InboundRagFn: CONTENT_GUARDRAIL_ARN, LlmJudgeFn: JUDGE_GUARDRAIL_ARN,
+      });
+      expect(grants).toHaveLength(2);
     });
 
     // invoke_model counts Bedrock failures there, and the judge reads its model's

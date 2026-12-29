@@ -108,7 +108,7 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
       code: serviceCode("../services/inbound-rag"),
       handler: "src/handler.handler",
       layers: [powertoolsLayer, sharedUtilsLayer(this)],
-      environment: env,
+      environment: { ...env, CONTENT_GUARDRAIL_ID: so.contentGuardrail.id },
       description: "Retrieves relevant document chunks from the vector store for RAG grounding",
     });
     fo.metricsTable.grantReadWriteData(inboundRagFn);
@@ -120,6 +120,12 @@ export class AcceleratorKnowledgeStack extends cdk.Stack {
     if (fo.s3VectorBucketArn) {         // s3vectors, or bedrock-kb with a stack-created KB
       s3VectorsAccessStatements(this, fo.s3VectorBucketArn, fo.dataKey).forEach((s) => inboundRagFn.addToRolePolicy(s));
     }
+    // For use cases with enableContentCheck
+    inboundRagFn.addToRolePolicy(new iam.PolicyStatement({
+      sid: "BedrockApplyContentGuardrail",
+      actions: ["bedrock:ApplyGuardrail"],
+      resources: [so.contentGuardrail.arn],
+    }));
     // Reranking (ADR-027): the model is called in rerankRegion, which can differ from
     // this stack's. bedrock:Rerank itself takes no resource, so it's granted on *
     const rerank = rerankSettings(config);

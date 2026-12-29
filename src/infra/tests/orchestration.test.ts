@@ -103,6 +103,7 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
   const so: SecurityOutputs = {
     bedrockGuardrailId:      'mock-guardrail-id',
     judgeGuardrail:          { id: 'mock-judge-guardrail-id', arn: 'mock-judge-guardrail-arn' },
+    contentGuardrail:        { id: 'mock-content-guardrail-id', arn: 'mock-content-guardrail-arn' },
     userPool: cognito.UserPool.fromUserPoolId(
       foundationHelper, 'UserPool', 'eu-west-1_mockpool',
     ),
@@ -583,7 +584,7 @@ describe('AcceleratorOrchestrationStack', () => {
     it('the Strands AgentCore Runtime gets only the variables its container reads', () => {
       const runtime = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'))[0] as any;
       expect(Object.keys(runtime.Properties.EnvironmentVariables).sort()).toEqual([
-        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'COST_BUDGET_TABLE', 'INBOUND_RAG_FN',
+        'AGENTCORE_GATEWAY_ID', 'BEDROCK_MODEL_ID', 'CONTENT_GUARDRAIL_ID', 'COST_BUDGET_TABLE', 'INBOUND_RAG_FN',
         'LOG_LEVEL', 'MCP_SERVERS', 'POWERTOOLS_SERVICE_NAME', 'STRANDS_MAX_TURNS',
       ]);
     });

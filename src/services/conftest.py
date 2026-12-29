@@ -21,6 +21,7 @@ for name, value in {
     "CONVERSATION_TABLE":   "accelerator-conversations",
     "WS_CONNECTIONS_TABLE": "accelerator-ws-connections",
     "INBOUND_RAG_FN":       "accelerator-inbound-rag",
+    "CONTENT_GUARDRAIL_ID": "content-guardrail",
     "SIMPLE_RAG_FN":        "accelerator-runtime-simple-rag",
     "STRANDS_FN":           "accelerator-runtime-strands",
     "RUNTIME_STRANDS_FN":   "accelerator-runtime-strands",

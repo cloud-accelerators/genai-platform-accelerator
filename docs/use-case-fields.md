@@ -16,6 +16,7 @@ Only `useCaseId`, `runtime` and `allowedGroups` are required, `pipeline` for a p
 | `chunkStrategy` | `fixed` \| `semantic` \| `hierarchical` | `defaultChunkStrategy` | How its documents are split when ingested |
 | `dailyTokenBudget` | number | no cap | Tokens a day across all the use case's users; `0` means no cap ([cost budgets](guides/cost-budgets.md)) |
 | `displayName`, `description`, `category`, `tags` | string, string, string, list | the ID, empty | Shown in UIs and returned by the registry. Chat UIs show the description when a conversation starts |
+| `enableContentCheck` | boolean | `false` | Check document passages and tool results for prompt attacks before the model reads them, and leave out any that fail ([checking for hidden instructions](guides/documents-and-knowledge-indexes.md#checking-for-hidden-instructions)) |
 | `enableConversationMemory` | boolean | `enableConversationMemory` | Keep the conversation, so follow-up questions make sense |
 | `enableHitlEscalation` | boolean | `true` | Send answers scored below the threshold to human review |
 | `enableKeywordSearch` | boolean | on when the use case's store is OpenSearch Serverless | Search by keyword as well as by meaning; has no effect on the other stores ([keyword search](guides/documents-and-knowledge-indexes.md#keyword-search)) |
@@ -54,6 +55,7 @@ Only `useCaseId`, `runtime` and `allowedGroups` are required, `pipeline` for a p
 | Setting | `simple-rag` | `strands` in the shared container | `strands` in its own Lambda | `managed-agent` | `pipeline` |
 |---|---|---|---|---|---|
 | `allowedTools` | No | Yes | No: its tools are in its code | Yes, `gateway:` entries and `["*"]` only | No: each step uses its own |
+| `enableContentCheck` | Yes | Yes, for passages and tool results | Passed to it; used if its code does | Passages only, not its Gateway tools' results | No: each step uses its own |
 | `enableStreaming` | Yes | No: answers arrive whole | No | No | No |
 | `knowledgeIndexName`, `vectorStoreBackend`, `chunkStrategy`, `enableKeywordSearch`, `enableReranking`, `rerankModelId` | Yes | Yes, in its search tool | Passed to it; used if its code does | Yes, in its search tool | No: each step uses its own |
 | `modelId`, `fallbackModelId`, `maxTokens`, `guardrailId`, `ragTopK` | Yes | Yes | Passed to it; used if its code does | Yes | No: each step uses its own |

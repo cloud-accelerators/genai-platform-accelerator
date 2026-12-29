@@ -85,6 +85,11 @@ export interface SimpleRagUseCaseProps extends UseCaseListingProps, UseCaseAcces
   /** Bedrock Guardrail ID to apply on every inference call. */
   guardrailId?: string;
   /**
+   * Check its documents' passages for prompt attacks, and leave
+   * out any that fail. Defaults to false.
+   */
+  enableContentCheck?: boolean;
+  /**
    * Local directory of seed documents to upload to `documents/<useCaseId>/` on
    * deploy, relative to `src/infra` (e.g. "../seed-docs/hr-assistant"). Files
    * added to the folder some other way are never deleted ({@link SeedDocuments}).
@@ -146,6 +151,7 @@ export class SimpleRagUseCase extends Construct {
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
     if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
+    if (props.enableContentCheck !== undefined) item["enableContentCheck"] = { BOOL: props.enableContentCheck };
     if (props.enableStreaming !== undefined) item["enableStreaming"] = { BOOL: props.enableStreaming };
     if (props.enableReranking !== undefined) item["enableReranking"] = { BOOL: props.enableReranking };
     if (props.dailyTokenBudget)  item["dailyTokenBudget"]  = { N: String(props.dailyTokenBudget) };
