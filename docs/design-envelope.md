@@ -23,7 +23,7 @@ One deployment can serve the organisation's own staff and its customers side by 
 - Pre-validation (PII and language detection via Comprehend)
 - Bedrock Guardrails enforcing topic denials, PII handling, and competitor blocking
 - Per-use-case daily token budgets, automatic model failover, and circuit-breaking
-- Nightly RAGAS-style evaluation of each use case against its own golden dataset
+- Nightly RAGAS-style evaluation of each Simple RAG use case that has a golden dataset
 - Per-request audit log (DynamoDB) + structured observability (CloudWatch EMF + X-Ray)
 
 ---
