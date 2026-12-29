@@ -63,6 +63,7 @@ Every system test folder, and what the tests in it check, for working out which 
 - The judge in `coherence` mode, given no documents, scoring that policy answer and booking summary 4 or more, and an off-topic answer and one that contradicts itself 2 or less
 - Human review: escalate, the asker refused a decision on their own question, another reviewer approving, a general question with personal details refused, the review's workflow saving the correction for the feedback loop with only its general question, and its saved copy deleted when it's removed, an answer approved without a general question not being added, and reject, with a correction saved for the rejected review never added, with the asker's conversation showing the answer as waiting and then the decision
 - A repeated question answered from the semantic cache, but not for another use case, and the cache's index being ready and holding no questions or answers
+- With `enablePiiScrubbing` on, the audit records of an answer, a cached answer and an agent's answer holding `[REDACTED:<TYPE>]` in place of the made-up names, emails and phone numbers in the question and the answer
 - A use case's own daily token budget, set through the registry, refusing questions once used up
 
 ## `operations/`

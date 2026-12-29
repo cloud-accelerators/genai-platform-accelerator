@@ -54,6 +54,7 @@ Pick the narrowest set that covers the change: a file or a few files, a folder, 
 | `pipeline-executor` | `runtimes/test_pipeline.py`, and the pipeline chains in `use_cases/test_examples.py` |
 | `llm-judge`, `quality-exception`, `hitl-*`, `feedback-loop` | `checks/test_judge.py`, `checks/test_human_review.py` |
 | `pre-validation`, the guardrail (Security stack) | `checks/test_pre_validation.py`, `checks/test_guardrails.py` |
+| `scrub_pii` or `write_audit_record` in `utils.py`, `enablePiiScrubbing` | `checks/test_pii_scrubbing.py`, on a deployment with `enablePiiScrubbing: true` |
 | `ingestion`, `knowledge-index`, `documents`, the vector store | `knowledge/` |
 | `use-case-registry` | `api/test_validation.py`, `api/test_roles.py`, plus the tests for the field that changed |
 | `sessions`, `ws-handler`, `query-status` | `api/test_sessions.py`, `api/test_session_erasure.py`, `api/test_websocket.py`, `api/test_async_answer_ownership.py` |
