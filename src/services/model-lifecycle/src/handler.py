@@ -8,9 +8,9 @@ modelOverrides), and any model or fallback model a use case in the registry
 overrides them with, each of the deployment's prompt routers, and its rerank
 model, the rerank models it lists in allowedRerankModelIds and any rerank model a
 use case chooses, which are checked in the Region they're called in
-(RERANK_REGION). Cross-Region
-inference profiles and prompt routers are followed to the models behind them
-(a router's two models and its default, each of which may itself be a
+(RERANK_REGION), and the embedding model of each Knowledge Base it searches.
+Cross-Region inference profiles and prompt routers are followed to the models
+behind them (a router's two models and its default, each of which may itself be a
 profile), and each model is checked in every Region it runs in, because
 Bedrock retires models Region by Region.
 
@@ -102,6 +102,7 @@ PROFILE_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|global)\.")
 NOT_FOUND_CODES = {"ValidationException", "ResourceNotFoundException"}
 
 _bedrock_clients: dict[str, object] = {}
+_bedrock_agent = None
 
 
 def _bedrock(region: str):
@@ -109,6 +110,14 @@ def _bedrock(region: str):
     if region not in _bedrock_clients:
         _bedrock_clients[region] = boto3.client("bedrock", region_name=region)
     return _bedrock_clients[region]
+
+
+def _get_bedrock_agent():
+    """Client for looking up Knowledge Bases, reused across warm invocations."""
+    global _bedrock_agent
+    if _bedrock_agent is None:
+        _bedrock_agent = boto3.client("bedrock-agent", region_name=REGION)
+    return _bedrock_agent
 
 
 # ── Collect the models in use ────────────────────────────────────────────────
@@ -140,13 +149,37 @@ def _use_cases() -> list[dict]:
 
 
 @tracer.capture_method
+def knowledge_base_models() -> dict[str, str]:
+    """The embedding model of each Knowledge Base the deployment searches, by Knowledge Base ID.
+
+    The one use cases search (BEDROCK_KB_ID) and the one the judge checks answers
+    against (JUDGE_KB_ID), when set. One that can't be read is logged and left out,
+    so the other models are still checked.
+    """
+    found = {}
+    for kb_id in dict.fromkeys(filter(None, (os.environ.get("BEDROCK_KB_ID"), os.environ.get("JUDGE_KB_ID")))):
+        try:
+            kb = _get_bedrock_agent().get_knowledge_base(knowledgeBaseId=kb_id)["knowledgeBase"]
+        except Exception:
+            logger.warning("model_lifecycle_without_knowledge_base", extra=dict(knowledge_base_id=kb_id), exc_info=True)
+            continue
+        # Only a vector Knowledge Base has an embedding model
+        arn = kb["knowledgeBaseConfiguration"].get("vectorKnowledgeBaseConfiguration", {}).get("embeddingModelArn")
+        if arn:
+            # A model in this Region by its ID, so one that's also embeddingModelId is checked once
+            region, _, model_id = arn.partition("::foundation-model/")
+            found[kb_id] = model_id if model_id and region.endswith(f":{REGION}") else arn
+    return found
+
+
+@tracer.capture_method
 def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None) -> dict[str, list[str]]:
     """Map each model ID the deployment may call to the settings that name it.
 
     The deploy-time settings; the AppConfig flags where an operator has changed
     a model there, and the models in its allowed list and overrides, since a use
-    case or a request can be switched to any of them without a deploy; and every
-    use case's own models.
+    case or a request can be switched to any of them without a deploy; the
+    embedding models of its Knowledge Bases; and every use case's own models.
     """
     flags = flags or {}
     used: dict[str, list[str]] = {}
@@ -157,6 +190,8 @@ def models_in_use(flags: dict | None = None, use_cases: list[dict] | None = None
 
     for setting, env_var in SETTINGS.items():
         add(os.environ.get(env_var, ""), setting)
+    for kb_id, embedding_model in knowledge_base_models().items():
+        add(embedding_model, f"embedding model of Knowledge Base {kb_id}")
     rerank_region = os.environ.get("RERANK_REGION", "")
     reranks = bool(os.environ.get("RERANK_MODEL_ID"))
 

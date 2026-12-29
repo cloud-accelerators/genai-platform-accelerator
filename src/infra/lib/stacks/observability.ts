@@ -451,6 +451,8 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
     // It also names use cases whose own model isn't in allowedModelIds. It emails the
     // details itself on set days; the alarm below emails the first day a model
     // has a problem, including right after a deploy.
+    // The judge searches its own Knowledge Base only in bedrock-kb mode
+    const judgeKnowledgeBaseId = config.judgeGroundingSource === "bedrock-kb" ? config.judgeKnowledgeBaseId : undefined;
     const modelLifecycleFn = new AcceleratorFunction(this, "ModelLifecycleFn", {
       functionName: names.name("model-lifecycle"),
       runtime: lambda.Runtime.PYTHON_3_12,
@@ -468,6 +470,9 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         EMBEDDING_MODEL_ID:      config.embeddingModelId,
         // Unset with Bedrock's default parser, which needs no model
         KNOWLEDGE_BASE_PARSING_MODEL_ID: config.knowledgeBaseParsingModelId ?? "",
+        // Each Knowledge Base's embedding model is looked up from its ID
+        BEDROCK_KB_ID:           fo.bedrockKnowledgeBaseId ?? "",
+        JUDGE_KB_ID:             judgeKnowledgeBaseId ?? "",
         // Checked in the Region inbound-rag calls it in; unset when nothing is reranked
         RERANK_MODEL_ID:         rerankSettings(config)?.modelId ?? "",
         RERANK_REGION:           rerankSettings(config)?.region ?? "",
@@ -505,6 +510,15 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       actions: ["bedrock:GetFoundationModel", "bedrock:GetInferenceProfile", "bedrock:GetPromptRouter"],
       resources: ["*"],
     }));
+    const knowledgeBaseIds = [...new Set([fo.bedrockKnowledgeBaseId, judgeKnowledgeBaseId])].filter(id => id !== undefined);
+    if (knowledgeBaseIds.length > 0) {
+      modelLifecycleFn.addToRolePolicy(new iam.PolicyStatement({
+        sid: "ReadKnowledgeBaseEmbeddingModel",
+        actions: ["bedrock:GetKnowledgeBase"],
+        resources: knowledgeBaseIds.map(id =>
+          `arn:${partitionOf(this)}:bedrock:${this.region}:${this.account}:knowledge-base/${id}`),
+      }));
+    }
 
     new events.Rule(this, "ModelLifecycleRule", {
       schedule: events.Schedule.cron({ minute: "0", hour: "7" }),

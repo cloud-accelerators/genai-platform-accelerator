@@ -138,11 +138,11 @@ Set both IDs in `env.<env>.json`, alongside `"vectorStoreBackend": "bedrock-kb"`
 }
 ```
 
-**On a new deployment**, deploy as usual. **On a deployment whose Foundation stack created a Knowledge Base**, switching to yours deletes that one and its index, and with `bedrock-kb` as the deployment's backend, the S3 Vectors bucket too. A use case that chose `s3vectors` must move to `bedrock-kb` first ([letting use cases choose](#letting-use-cases-choose)), because CloudFormation can't delete a bucket with indexes in it. Then deploy the stacks that import the bucket before Foundation, so its export can go:
+**On a new deployment**, deploy as usual. **On a deployment whose Foundation stack created a Knowledge Base**, switching to yours deletes that one and its index, and with `bedrock-kb` as the deployment's backend, the S3 Vectors bucket too. A use case that chose `s3vectors` must move to `bedrock-kb` first ([letting use cases choose](#letting-use-cases-choose)), because CloudFormation can't delete a bucket with indexes in it. Then deploy the stacks that import the bucket or the Knowledge Base before Foundation, so their exports can go:
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --exclusively --context env=${ENV}
 npx cdk deploy ${STACK}UseCases-${ENV} --exclusively --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
@@ -210,11 +210,11 @@ export AWS_PAGER=""
 eval "$(python src/scripts/accelerator_config.py dev --shell)"
 ```
 
-**Between `s3vectors` and a Knowledge Base the platform creates.** The S3 Vectors bucket exists in both, so it isn't deleted. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge and Orchestration use, so deploy those two on their own before Foundation:
+**Between `s3vectors` and a Knowledge Base the platform creates.** The S3 Vectors bucket exists in both, so it isn't deleted. Switching back to `s3vectors` removes the Knowledge Base outputs that Knowledge, Orchestration and Observability use, so deploy those three on their own before Foundation:
 
 ```bash
 cd src/infra
-npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} --exclusively --context env=${ENV}
+npx cdk deploy ${STACK}Knowledge-${ENV} ${STACK}Orchestration-${ENV} ${STACK}Observability-${ENV} --exclusively --context env=${ENV}
 npx cdk deploy ${STACK}Foundation-${ENV} --context env=${ENV}
 cd ../..
 ```

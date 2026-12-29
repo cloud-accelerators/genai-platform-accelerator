@@ -68,7 +68,7 @@ Every system test folder, and what the tests in it check, for working out which 
 ## `operations/`
 
 - The deployed capacity settings (the ingestion limit and the router's reserved concurrency), the personal data check setting and the Strands Runtime's idle timeout matching the config and the stack
-- The daily model lifecycle check finding every model in use, without emailing, and publishing the metric its alarm watches
+- The daily model lifecycle check finding every model in use, a Knowledge Base's embedding model included, without emailing, and publishing the metric its alarm watches
 - A use case's own model that keeps failing being switched to its fallback once its circuit opens (with `allowedModelIds` set it uses an allowed model the deployment doesn't use itself, and skips if there's none)
 - With `allowedModelIds` set: the registry refusing a model that isn't allowed and offering only the allowed ones, and a use case whose model was taken off the list answering with the deployment's model
 - With `-m disruptive`: turning human review off for the deployment in AppConfig delivering a low-scored answer instead of escalating it

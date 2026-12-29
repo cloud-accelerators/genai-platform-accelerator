@@ -99,7 +99,7 @@ The legacy period is usually at least 6 months, so there is time to act, and the
 
 ### Retirement alerts
 
-The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, `embeddingModelId`, `knowledgeBaseParsingModelId` and `rerankModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId`, `fallbackModelId` or `rerankModelId` a use case sets in the registry; the models in `allowedRerankModelIds`; and each router in `promptRouters`. Rerank models are checked in `rerankRegion`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
+The platform checks this for you every day at 07:00 UTC. The `model-lifecycle` Lambda (Observability stack) looks up every model the deployment may call: `bedrockModelId`, `judgeModelId`, `fallbackModelId`, `judgeFallbackModelId`, `embeddingModelId`, `knowledgeBaseParsingModelId` and `rerankModelId`; any model changed in AppConfig, and the models in `allowedModelIds` and `modelOverrides`; any `modelId`, `fallbackModelId` or `rerankModelId` a use case sets in the registry; the models in `allowedRerankModelIds`; each router in `promptRouters`; and the embedding model of the deployment's Knowledge Base, created or your own, and of the judge's (`judgeKnowledgeBaseId`). Rerank models are checked in `rerankRegion`. It follows each inference profile or prompt router to the models behind it (for a router, both its models and its default, each through its inference profile) and checks each one in every Region it runs in.
 
 A model counts as a problem when Bedrock has marked it Legacy or given it an end-of-life date, or when Bedrock can't find its ID. Custom, imported and provisioned models are skipped: Bedrock doesn't retire them on a schedule. Problems reach the alert topic, so the `alarmEmailAddress` subscription:
 
@@ -112,7 +112,7 @@ A model counts as a problem when Bedrock has marked it Legacy or given it an end
 
 **A prompt router** is warned about earlier because replacing it takes longer: change its models in `promptRouters` and deploy Foundation, and Bedrock may not yet offer a newer pair that can route. Its use cases keep its name, so they move to the new router without a change. If no pair is available, move its use cases to a plain model in the admin console first. At end of life, calls through the router fail and model failover answers with each use case's fallback model. See [Intelligent Prompt Routing](../guides/intelligent-prompt-routing.md#retirement).
 
-A Region the account hasn't opted in to, such as `eu-south-1` in an `eu.` profile, can't be checked and is skipped; the log records it as `model_lifecycle_unchecked`.
+A Region the account hasn't opted in to, such as `eu-south-1` in an `eu.` profile, can't be checked and is skipped; the log records it as `model_lifecycle_unchecked`. A Knowledge Base that can't be read is skipped too, without stopping the check, and logged as `model_lifecycle_without_knowledge_base` with its ID.
 
 Set these once per terminal, from the repository root in the virtual environment. They give the commands below your deployment's Region and the names of its stacks and resources (`dev` is the environment; use yours):
 
@@ -230,6 +230,13 @@ Plan a window: from the deploy until each document is re-ingested, retrieval doe
 3. **Cached answers** need nothing: those stored with the old model never match, and they expire within `semanticCacheTtlSeconds`.
 
 For the Knowledge Base the stack creates, a model with a different vector size also needs a new index: add the model to `EMBEDDING_DIMENSIONS` in `src/infra/lib/config.ts` if it isn't there, and redeploy Foundation.
+
+**A Knowledge Base of your own** (`bedrockKnowledgeBaseId` or `judgeKnowledgeBaseId`) keeps the embedding model it was created with. When the daily check warns that the model is retiring, create another Knowledge Base with a new model before the end-of-life date, because searches fail after it:
+
+1. Create the Knowledge Base, its index and its data source ([a Knowledge Base of your own](../guides/choosing-a-vector-store.md#a-knowledge-base-of-your-own)), and sync the data source.
+2. Put its ID in `env.<env>.json`, with its data source's in `bedrockKnowledgeBaseDataSourceId` if it's the deployment's.
+3. Deploy the Foundation, Knowledge, Orchestration and Observability stacks.
+4. Ask a question the documents answer, then delete the old Knowledge Base.
 
 ---
 
