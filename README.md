@@ -15,7 +15,7 @@ An independent open-source project, not affiliated with, sponsored or endorsed b
 
 The GenAI Platform Accelerator is a **platform for running AI assistants on AWS**. You deploy it once into your own AWS account, and it provides the foundational layers that every assistant needs: secure access, routing, the AI patterns themselves, your knowledge, answer checking, and cost and quality controls. Each new assistant, such as an HR assistant or an IT service desk assistant for staff, is then registered on the platform rather than built from scratch, and can use all of those layers without building them. The API and the rest of these docs call an assistant a **use case**.
 
-![GenAI Platform Accelerator layers. Client applications call the platform, whose layers run top to bottom: entry and sign-in; runtime router; runtimes (Simple RAG, Strands agent, managed agent, Pipeline); knowledge and models; and checks (Guardrails, LLM-as-Judge, human review). Cost controls, evaluation, observability and an audit record apply across every assistant.](docs/architecture/accelerator-layers.drawio.svg)
+![GenAI Platform Accelerator layers. Client applications call the platform, whose layers run top to bottom: entry and sign-in; runtime router; runtimes (Simple RAG, Strands agent, managed agent, Pipeline); knowledge and models; and checks (Guardrails, LLM-as-Judge, human review). Alongside them, across every assistant: cost controls, nightly evaluation of answers from documents, observability and an audit record of every request.](docs/architecture/accelerator-layers.drawio.svg)
 
 Each box is described in [docs/architecture/](docs/architecture/), with request and data flow diagrams.
 
@@ -30,7 +30,7 @@ Terms such as RAG, semantic cache and LLM-as-Judge are explained in the [glossar
 | **[Runtimes](docs/guides/choosing-a-runtime.md)** | Simple RAG, Strands agent, managed agent (AgentCore Harness) or Pipeline, chosen per assistant | Each assistant uses the pattern it needs, and can switch without a redeploy |
 | **[Knowledge and models](docs/architecture/data-flows.md)** | Bedrock models, automatic document ingestion into a vector store, conversation history and AgentCore Memory | Uploaded documents become searchable, and models change without code changes |
 | **[Checks](docs/architecture/platform-rules.md#answer-quality)** | Bedrock Guardrails, an LLM-as-Judge that scores answers against their sources, and human review | Unsafe questions and answers are blocked, and doubtful answers go to an expert first |
-| **[Across every assistant](docs/architecture/README.md#why-this-architecture)** | Daily token budgets, a nightly evaluation, tracing and metrics, and an audit record of every request | You can limit and see spending, notice when answers get worse, and show who asked what |
+| **[Across every assistant](docs/architecture/README.md#why-this-architecture)** | Daily token budgets, a nightly evaluation of Simple RAG assistants that have a golden dataset, tracing and metrics, and an audit record of every request | You can limit and see spending, notice when answers get worse, and show who asked what |
 
 ### Why a platform
 
