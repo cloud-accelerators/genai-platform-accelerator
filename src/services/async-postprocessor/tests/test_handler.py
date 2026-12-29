@@ -406,10 +406,15 @@ def test_guardrail_block_skips_judge_hitl_cache_and_history(monkeypatch):
          patch("handler.write_audit_record") as mock_audit, \
          patch("handler.get_sfn_client", return_value=mock_sfn), \
          patch("handler.ConversationStore") as mock_conv, \
-         patch("handler.AgentCoreMemoryStore") as mock_mem:
+         patch("handler.AgentCoreMemoryStore") as mock_mem, \
+         patch("handler.count_platform_wide") as count, \
+         patch.object(handler.logger, "append_keys") as keys:
         result = handler.handler(event, _ctx())
 
     assert result["status"] == "COMPLETED"
+    # Counted where its alarm looks, and logged with the caller for the dashboard's count
+    count.assert_called_once_with("GuardrailIntervened")
+    assert keys.call_args.kwargs["user_id"] == event["userId"]
     assert invoked == []                       # no judge, no cache store
     mock_sfn.start_execution.assert_not_called()
     mock_conv.assert_not_called()

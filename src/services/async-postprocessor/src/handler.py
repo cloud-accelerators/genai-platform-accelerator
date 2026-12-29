@@ -130,7 +130,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     sources = runtime_result.get("sources", [])
     chunks  = runtime_result.get("chunks", [])
 
-    logger.append_keys(request_id=request_id, use_case_id=use_case_id, runtime=runtime)
+    logger.append_keys(request_id=request_id, use_case_id=use_case_id, user_id=user_id, runtime=runtime)
     # Per-use-case metrics, like the router's. quality-exception publishes the
     # platform-wide HitlEscalationCount, so this copy mustn't share its series.
     metrics.add_dimension(name="UseCaseId", value=use_case_id)
@@ -163,6 +163,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
     if guardrail_intervened:
         logger.warning("guardrail_intervened", extra=dict(use_case_id=use_case_id))
         metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
+        count_platform_wide("GuardrailIntervened")
 
     # ── 2. Conversation turn ─────────────────────────────────────────────────
     # Saved once the judge has decided whether the answer goes to review
