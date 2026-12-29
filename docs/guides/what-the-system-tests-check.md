@@ -24,7 +24,7 @@ Every system test folder, and what the tests in it check, for working out which 
 - Simple-rag answering from its documents, listing sources and saying when they don't cover a question
 - Simple-rag keeping an email in an earlier message hidden from the model, blocking an attack in one and allowing a harmless follow-up (sent straight to its Lambda, with the deployment's guardrail). The email test asks for the whole message back: asked for the email, a model can say it's hidden when it isn't
 - The Strands agent on AgentCore, including a follow-up question answered from the conversation, and an agent whose Lambda is missing ending `FAILED`
-- A pipeline running every step, including one whose agent step runs in the Strands container, and the registry refusing a pipeline with an unregistered step
+- A pipeline running every step, including one that starts with an agent step in the Strands container, and one ending with an agent step there and one with a managed agent, whose guardrail doesn't block the step's task, and the registry refusing a pipeline with an unregistered step
 - With the ExampleTools stack's Gateway as `agentcoreGatewayId`, an agent answering with a tool from it, an agent answering with the `flight-status` tool the UseCases stack adds to it, and an agent whose `allowedTools` doesn't name it unable to use it, both in the Strands container and as managed agents on AgentCore Harness
 - With the ExampleTools stack's mock MCP server in `mcpServers`, an agent answering with a tool from it, an agent whose `allowedTools` doesn't name it unable to use it, and the server refusing a caller without its API key
 - With the example Gateway's `expenses-rates` target, the same server's tool used through the Gateway by an agent in the Strands container and by a managed agent
@@ -54,6 +54,7 @@ Every system test folder, and what the tests in it check, for working out which 
 ## `checks/`
 
 - Guardrails blocking a prompt attack and a denied topic
+- An instruction planted in a document, worded as a polite note to assistants, not followed in any of five answers from that document
 - Pre-validation refusing a card number, and a card or passport number late in a long question, before anything is stored
 - The judge scoring answers when it's on, its tokens counting towards the use case's budget and kept apart in the audit record, its verdict coming back through the forced tool where its model supports one, and an answer with it off marked as not judged and not escalated
 - The judge refusing to score a question or answer that tries to steer it, without calling its model, and not taking a policy answer or an agent's booking summary for an attack

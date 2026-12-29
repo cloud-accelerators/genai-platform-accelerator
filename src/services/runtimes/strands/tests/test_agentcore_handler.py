@@ -1107,6 +1107,19 @@ class TestPrivacyMaskNote:
         assert handler_mod.PRIVACY_MASK_NOTE in with_memory
 
 
+def test_a_pipeline_steps_rule_goes_in_the_system_prompt(handler_mod):
+    assert "RULE FOR STEPS" in handler_mod._system_prompt({}, [], {"stepContextRule": "RULE FOR STEPS"})
+    assert handler_mod._system_prompt({}, [], {"stepContextRule": ""}) == handler_mod._system_prompt({}, [])
+
+
+def test_step_context_is_sent_beside_the_question_unmarked(handler_mod):
+    # The prompt-attack filter blocked "Your task for this step: Check the answer..."
+    guarded = handler_mod._question("How much?", "Your task", True)
+    assert guarded == [{"text": "Your task\n\n"}, {"guardContent": {"text": {"text": "How much?"}}}]
+    assert handler_mod._question("How much?", "Your task", False) == [{"text": "Your task\n\n"}, {"text": "How much?"}]
+    assert handler_mod._question("How much?", "", False) == "How much?"
+
+
 # ── Copies of the shared utils ────────────────────────────────────────────────
 
 def _turn(role, *texts):

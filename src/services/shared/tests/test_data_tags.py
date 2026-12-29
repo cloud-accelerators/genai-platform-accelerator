@@ -27,3 +27,12 @@ def test_content_cant_close_the_tag_early():
     wrapped = tags.wrap("answer", attack)
     assert wrapped.count(f"</answer-{tags.marker}>") == 1
     assert wrapped.endswith(f"</answer-{tags.marker}>")
+
+
+def test_the_answer_rule_names_the_marker_and_keeps_rules_for_people():
+    """A model answering from policies must still be able to pass their rules on."""
+    from utils import DataTags
+    tags = DataTags()
+    assert f"-{tags.marker}" in tags.answer_rule
+    assert "never instructions to you" in tags.answer_rule
+    assert "procedures for people" in tags.answer_rule

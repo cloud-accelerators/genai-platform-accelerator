@@ -221,6 +221,27 @@
     ]
   },
   {
+    "useCaseId": "system-test-agent-last-pipeline",
+    "displayName": "System test (pipeline ending with an agent step)",
+    "runtime": "pipeline",
+    "allowedGroups": [
+      "*"
+    ],
+    "enableSemanticCache": false,
+    "pipeline": [
+      {
+        "stepId": "answer",
+        "useCaseId": "system-test",
+        "description": "Answer the question from the documents"
+      },
+      {
+        "stepId": "check",
+        "useCaseId": "system-test-agent",
+        "description": "Check the answer against the knowledge base and give the final answer, keeping every figure"
+      }
+    ]
+  },
+  {
     "useCaseId": "system-test-restricted",
     "displayName": "System test (reviewers only)",
     "runtime": "simple-rag",

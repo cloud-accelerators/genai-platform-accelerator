@@ -1,5 +1,6 @@
 """Unit tests for the managed-agent adapter — harness calls, inline tool, failover and the contract."""
 
+import json
 import os
 
 import pytest
@@ -207,6 +208,30 @@ def test_memories_and_default_prompt(ma, monkeypatch):
     # Facts come from the documents and tools, and the request beats a remembered preference
     assert "It isn't a source of facts" in prompt and "must always search" in prompt and "your other tools" in prompt
     assert "What the user asks for now comes first" in prompt
+
+
+def test_a_pipeline_steps_rule_goes_in_the_system_prompt(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    ma.run(_event(stepContextRule="RULE FOR STEPS"))
+    call = fake.invokes[0]
+    assert "RULE FOR STEPS" in call["systemPrompt"][0]["text"]
+    assert "RULE FOR STEPS" not in json.dumps(call["messages"])
+
+
+def test_step_context_reaches_the_agent_but_not_the_guardrails_question_check(ma, monkeypatch):
+    # The prompt-attack filter blocked "Your task for this step: Check the answer..."
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    guardrail = _guardrail(ma, monkeypatch, ALLOWED, ALLOWED)
+    ma.run(_event(guardrailId="gr-1", stepContext="Your task for this step: Check"))
+    assert guardrail.checked()[0] == ("INPUT", ["How much leave do I get?"])
+    text = fake.invokes[0]["messages"][-1]["content"][0]["text"]
+    assert text == "Your task for this step: Check\n\nQuestion: How much leave do I get?"
+
+
+def test_step_context_reaches_the_agent_without_a_guardrail(ma, monkeypatch):
+    fake = _use(ma, monkeypatch, [answer_stream()])
+    ma.run(_event(stepContext="Your task"))
+    assert "Your task" in fake.invokes[0]["messages"][-1]["content"][0]["text"]
 
 
 def test_session_per_request_and_stopped(ma, monkeypatch):

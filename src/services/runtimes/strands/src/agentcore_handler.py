@@ -8,7 +8,8 @@ the same response shape as Lambda-based runtimes.
 Input (POST /invocations):
   requestId, query, userId, useCaseId, useCaseConfig, activeModel, fallbackModel,
   guardrailId, ragTopK, maxTokens, conversationHistory, longTermMemories,
-  enableStreaming, sessionId
+  enableStreaming, sessionId, and for a pipeline step stepContext (the earlier
+  steps' answers and this step's task) and stepContextRule (for the system prompt)
 
 The agent continues the conversation: conversationHistory, the session's earlier
 turns as the router loads them, become the agent's starting messages, so a
@@ -495,6 +496,9 @@ def _system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dic
         "If the answer is not in the knowledge base, say so clearly."
     )
     base = f"{base}\n\n{PRIVACY_MASK_NOTE}"
+    if event.get("stepContextRule"):
+        # A pipeline step: its earlier steps' answers are tagged in stepContext
+        base = f"{base}\n\n{event['stepContextRule']}"
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
         return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
@@ -512,6 +516,18 @@ def _user_content(text: str, guarded: bool) -> list[dict]:
     if guarded and text.strip():
         return [{"guardContent": {"text": {"text": text}}}]
     return [{"text": text}]
+
+
+def _question(query: str, step_context: str, guarded: bool) -> str | list[dict]:
+    """What the agent is asked: the question, after a pipeline's earlier steps and this step's task.
+
+    Only the question is marked for the guardrail. The step context has the
+    platform's own instructions, which its prompt-attack filter takes for an attack.
+    """
+    if not guarded and not step_context:
+        return query
+    context = [{"text": f"{step_context}\n\n"}] if step_context else []
+    return [*context, *_user_content(query, guarded)]
 
 
 def _history_messages(history: list, guarded: bool = False) -> list[dict]:
@@ -680,7 +696,7 @@ async def invocations(request: Request) -> JSONResponse:
             agent.add_hook(note_tool, BeforeToolCallEvent)
             # Marked for the guardrail, like the history, when there is one
             try:
-                answer = agent(cast("Any", _user_content(query, True)) if guardrail_id else query,
+                answer = agent(cast("Any", _question(query, event.get("stepContext") or "", bool(guardrail_id))),
                                limits={"turns": MAX_TURNS})
             except Exception:
                 _add_usage(tokens, agent.event_loop_metrics)

@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../shared/src"))
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    DataTags,
     deployment_defaults,
     from_dynamodb,
     get_dynamodb_resource,
@@ -123,12 +124,19 @@ def _step_settings(step_use_case: dict, defaults: dict, model_flags: dict) -> di
     }
 
 
-def _build_step_context(step: dict, step_context: list) -> str:
-    """The previous steps' answers and this step's task, for the next step."""
+def _build_step_context(step: dict, step_context: list, tags: DataTags) -> str:
+    """The previous steps' answers and this step's task, for the next step.
+
+    An earlier step may have repeated text from a document or a tool that was
+    written to steer a model, so each answer goes in `tags`. Their rule goes to
+    the runtime separately, as stepContextRule, for its system prompt: a use
+    case's own agent Lambda gets this text in its question, where the guardrail
+    would block the rule.
+    """
     if not step_context:
         return ""
     context_block = "\n".join(
-        f"[{ctx['stepId']}: {ctx['description']}]\n{ctx['answer']}" for ctx in step_context
+        f"[{ctx['stepId']}: {ctx['description']}]\n{tags.wrap('step-answer', ctx['answer'])}" for ctx in step_context
     )
     return (
         f"--- Context from previous steps ---\n"
@@ -138,9 +146,9 @@ def _build_step_context(step: dict, step_context: list) -> str:
     )
 
 
-def _build_step_query(original_query: str, step: dict, step_context: list) -> str:
-    """The question with the step context appended, for runtimes without stepContext."""
-    context = _build_step_context(step, step_context)
+def _build_step_query(original_query: str, step: dict, step_context: list, tags: DataTags) -> str:
+    """The question with the step context appended, for a use case's own agent Lambda."""
+    context = _build_step_context(step, step_context, tags)
     return f"{original_query}\n\n{context}" if context else original_query
 
 
@@ -225,20 +233,24 @@ def handler(event: dict, context: LambdaContext) -> dict:
                 "answer": "", "sources": [], "chunks": [], "steps": all_tool_steps,
             }
 
-        # simple-rag takes the step context separately and sends it as context
-        # rather than as the user's question. Otherwise the guardrail checks the
-        # platform's own instructions as user input, and its prompt-attack
-        # filter blocks them. Other runtimes get it inside the question.
-        if step_runtime == "simple-rag":
-            step_query, step_ctx = query, _build_step_context(step, step_context)
+        # The platform's runtimes take the step context separately and send it as
+        # context rather than as the user's question. Otherwise the guardrail
+        # checks the platform's own instructions as user input, and its
+        # prompt-attack filter blocks them. A use case's own agent Lambda gets
+        # it inside the question.
+        tags = DataTags()
+        if step_runtime != "strands" or _runs_in_container(step_use_case):
+            step_query, step_ctx = query, _build_step_context(step, step_context, tags)
         else:
-            step_query, step_ctx = _build_step_query(query, step, step_context), ""
+            step_query, step_ctx = _build_step_query(query, step, step_context, tags), ""
 
         step_payload = {
             **event,
             **_step_settings(step_use_case, defaults, model_flags),
             "query":         step_query,
             "stepContext":   step_ctx,
+            # For the runtime's system prompt; the first step has no earlier answers
+            "stepContextRule": tags.answer_rule if step_context else "",
             "useCaseId":     step_uc_id,
             "useCaseConfig": step_use_case,
             "runtime":       step_runtime,

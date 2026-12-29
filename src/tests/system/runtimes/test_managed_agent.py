@@ -20,6 +20,7 @@ AGENT = "system-test-managed-agent"
 CHAT = "system-test-managed-agent-chat"
 GATEWAY = "system-test-managed-agent-gateway"
 GATEWAY_MCP = "system-test-managed-agent-mcp"
+PIPELINE = "system-test-managed-agent-pipeline"
 STAFF = "system-test-managed-agent-staff"
 
 USE_CASES = [
@@ -31,6 +32,13 @@ USE_CASES = [
      "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
      "systemPrompt": "You are a helpful assistant. Answer in one short sentence, from the conversation. "
                      "Don't search the documents."},
+    {"useCaseId": PIPELINE, "displayName": "System test (pipeline ending with a managed agent)", "runtime": "pipeline",
+     "allowedGroups": ["*"], "enableSemanticCache": False,
+     "pipeline": [{"stepId": "answer", "useCaseId": "system-test",
+                   "description": "Answer the question from the documents"},
+                  {"stepId": "check", "useCaseId": AGENT,
+                   "description": "Check the answer against the knowledge base and give the final answer, "
+                                  "keeping every figure"}]},
     {"useCaseId": GATEWAY, "displayName": "System test (managed agent with a Gateway tool)",
      "runtime": "managed-agent", "allowedGroups": ["*"], "enableLlmJudge": False, "enableSemanticCache": False,
      "allowedTools": ["gateway:office-hours"],
@@ -82,6 +90,13 @@ def test_managed_agent_answers_from_the_documents(api, managed_agent_use_cases):
     assert "340" in result["answer"]
     # The passages its search tool retrieved come back with the answer
     assert result.get("sources"), result
+
+
+def test_managed_agent_step_gets_the_earlier_answer_past_the_guardrail(api, managed_agent_use_cases):
+    # The guardrail would block the step's task ("Check the answer...") if it were part of the question
+    result = api.ask(PIPELINE, "How much is the home office allowance?")
+    assert result["status"] == "COMPLETED", result
+    assert "340" in result["answer"], result["answer"]
 
 
 def test_managed_agent_stops_its_harness_session(deployment, api, managed_agent_use_cases):

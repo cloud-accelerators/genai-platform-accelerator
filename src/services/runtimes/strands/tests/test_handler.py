@@ -121,6 +121,15 @@ def test_resolves_prompt_id_and_passes_resolved_prompt(monkeypatch):
     assert forwarded["resolvedSystemPrompt"] == resolved
 
 
+def test_a_pipeline_steps_rule_is_passed_on(monkeypatch):
+    import handler
+    mock_client = MagicMock()
+    mock_client.invoke.return_value = _mock_lambda_response()
+    monkeypatch.setattr(handler, "_lambda_client", mock_client)
+    handler.handler(_event(stepContextRule="RULE FOR STEPS"), _ctx())
+    assert json.loads(mock_client.invoke.call_args[1]["Payload"])["stepContextRule"] == "RULE FOR STEPS"
+
+
 def test_prompt_resolve_failure_passes_none_and_call_succeeds(monkeypatch):
     """resolve_prompt returning None is forwarded; invocation still completes."""
     import handler

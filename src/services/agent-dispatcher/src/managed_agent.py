@@ -173,6 +173,9 @@ def system_prompt(use_case_cfg: dict, long_term_memories: list[str], event: dict
         managed = resolve_prompt(use_case_cfg["promptId"], str(use_case_cfg.get("promptVersion") or "1"),
                                  {"useCaseId": event.get("useCaseId", ""), "userName": event.get("userId", "")})
     base = with_privacy_note(managed or use_case_cfg.get("systemPrompt") or DEFAULT_SYSTEM_PROMPT)
+    if event.get("stepContextRule"):
+        # A pipeline step: its earlier steps' answers are tagged in stepContext
+        base = f"{base}\n\n{event['stepContextRule']}"
     if long_term_memories:
         memory_block = "\n".join(f"- {m}" for m in long_term_memories)
         return (f"{base}\n\nWhat earlier conversations show about this user and how they like answers. "
@@ -487,6 +490,18 @@ def _run_once(event: dict, messages: list[dict], model_id: str, session_id: str,
         _stop_session(settings["harness_arn"], session_id)
 
 
+def _with_step_context(messages: list[dict], step_context: str) -> list[dict]:
+    """The messages with a pipeline's earlier steps and this step's task before the question.
+
+    Added after the guardrail's check of the user's messages: its prompt-attack
+    filter takes the platform's own step instructions for an attack.
+    """
+    if not step_context:
+        return messages
+    question = messages[-1]["content"][0]["text"]
+    return [*messages[:-1], {"role": "user", "content": [{"text": f"{step_context}\n\nQuestion: {question}"}]}]
+
+
 def run(event: dict) -> dict:
     """Run a managed-agent request, with the guardrail's checks before and after the agent.
 
@@ -506,8 +521,9 @@ def run(event: dict) -> dict:
     messages = history_messages(event.get("conversationHistory") or []) + [
         {"role": "user", "content": [{"text": event.get("query", "")}]}]
     guardrail_id = event.get("guardrailId") or ""
+    step_context = event.get("stepContext") or ""
     if not guardrail_id:
-        return _run_with_failover(event, messages, settings)
+        return _run_with_failover(event, _with_step_context(messages, step_context), settings)
 
     try:
         messages, refusal = check_user_messages(guardrail_id, messages)
@@ -517,7 +533,7 @@ def run(event: dict) -> dict:
     if refusal is not None:
         return _contract(refusal, guardrailIntervened=True)
 
-    result = _run_with_failover(event, messages, settings)
+    result = _run_with_failover(event, _with_step_context(messages, step_context), settings)
     if not result["answer"].strip():
         return result
     try:

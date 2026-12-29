@@ -6,6 +6,10 @@ them and the conversation history to the prompt, and calls Bedrock. When the
 request carries a WebSocket connection ID, the answer is streamed to it as it
 is generated. The system prompt comes from Bedrock Prompt Management, the use
 case's registry entry or a built-in default, in that order.
+
+The chunks go in tags their text can't imitate, and the system prompt says that
+what's inside is information, not instructions, so an instruction hidden in a
+document is less likely to be followed.
 """
 
 import json
@@ -20,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../shared/src"
 from aws_lambda_powertools.metrics import MetricUnit
 from aws_lambda_powertools.utilities.typing import LambdaContext
 from utils import (
+    DataTags,
     get_lambda_client,
     history_messages,
     invoke_lambda,
@@ -140,6 +145,14 @@ def handler(event: dict, context: LambdaContext) -> dict:
         # documents found" as well made it refuse when the conversation history
         # held the same question, so the documents block is left out.
         context_text = _build_context(chunks) if chunks or not step_context else ""
+        if chunks:
+            # Added to any system prompt, including one from Prompt Management
+            tags = DataTags()
+            context_text = tags.wrap("documents", context_text)
+            system_prompt = f"{system_prompt}\n\n{tags.answer_rule}"
+        if event.get("stepContextRule"):
+            # The pipeline tagged the earlier steps' answers itself, with its own marker
+            system_prompt = f"{system_prompt}\n\n{event['stepContextRule']}"
         messages     = _build_messages(query, context_text, history, step_context)
 
         # Inference — streaming or sync
