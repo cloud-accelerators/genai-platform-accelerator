@@ -385,6 +385,7 @@ def search_documents(use_case_cfg: dict, use_case_id: str, query: str, top_k: in
                "enableReranking": use_case_cfg.get("enableReranking"),
                "rerankModelId": use_case_cfg.get("rerankModelId"),
                "enableKeywordSearch": use_case_cfg.get("enableKeywordSearch"),
+               "enableContentCheck": use_case_cfg.get("enableContentCheck"),
                "requestId": request_id, "useCaseId": use_case_id}
     return invoke_lambda(_lambda_client, os.environ["INBOUND_RAG_FN"], payload).get("chunks", [])
 

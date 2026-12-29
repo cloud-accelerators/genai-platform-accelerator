@@ -69,6 +69,31 @@ describe('use case constructs: an agent Lambda may call only the allowed models'
   });
 });
 
+describe('use case constructs: the content check', () => {
+  function checked(enableContentCheck?: boolean): string[] {
+    const stack = new cdk.Stack(createTestApp(), 'Checked', { env: TEST_ENV });
+    const registryTable = new dynamodb.Table(stack, 'Registry', {
+      partitionKey: { name: 'useCaseId', type: dynamodb.AttributeType.STRING },
+    });
+    const common = { displayName: 'd', description: 'd', allowedGroups: ['*'], registryTable, enableContentCheck };
+    new SimpleRagUseCase(stack, 'Rag', { ...common, useCaseId: 'rag', knowledgeBucket: new s3.Bucket(stack, 'Bucket') });
+    new StrandsUseCase(stack, 'Agent', { ...common, useCaseId: 'agent', systemPrompt: 'p', allowedTools: [],
+      sharedEnv: { RESOURCE_PREFIX: 'accelerator', INBOUND_RAG_FN: 'accelerator-inbound-rag' } });
+    new ManagedAgentUseCase(stack, 'Managed', { ...common, useCaseId: 'managed', systemPrompt: 'p' });
+    return records(Template.fromStack(stack));
+  }
+
+  it('goes into every record when given', () => {
+    const all = checked(true);
+    expect(all).toHaveLength(3);
+    all.forEach((record) => expect(record).toMatch(/enableContentCheck\\?":\{\\?"BOOL\\?":true/));
+  });
+
+  it('is left out otherwise, so it stays off', () => {
+    checked().forEach((record) => expect(record).not.toContain('enableContentCheck'));
+  });
+});
+
 const records = (template: Template): string[] =>
   Object.values(template.findResources('Custom::AcceleratorUseCaseRegistry'))
     .map((r) => JSON.stringify(r.Properties.Create));

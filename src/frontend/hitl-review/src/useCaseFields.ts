@@ -145,6 +145,10 @@ export const FIELDS: FieldSpec[] = [
   { key: 'guardrailId', label: 'Guardrail', kind: 'text', section: 'Safety and review', runtimes: ANSWERING,
     choices: 'guardrails',
     hint: 'The Bedrock guardrail that screens questions and answers' },
+  { key: 'enableContentCheck', label: 'Content check', kind: 'checkbox', section: 'Safety and review',
+    runtimes: ANSWERING, defaultOn: false,
+    hint: 'Checks document passages and tool results for text written to steer the model, and leaves out any that '
+      + "fail. Each check costs a little and adds some delay. A managed agent's Gateway tools aren't checked." },
   { key: 'enableLlmJudge', label: 'LLM judge', kind: 'checkbox', section: 'Safety and review', defaultOn: true,
     hint: 'A second model scores every answer from 1 to 5' },
   { key: 'judgeGroundingMode', label: 'Judge mode', kind: 'select', section: 'Safety and review',

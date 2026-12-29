@@ -17,6 +17,8 @@ export interface SecurityOutputs {
   bedrockGuardrailId: string;
   /** The guardrail the judge checks a question and answer with: its only policy is prompt attacks. */
   judgeGuardrail: { id: string; arn: string };
+  /** The guardrail that checks passages and tool results, for use cases with `enableContentCheck`: prompt attacks only. */
+  contentGuardrail: { id: string; arn: string };
   agentWorkloadIdentityArn: string;
   cognitoDomain?: cognito.IUserPoolDomain;
   /** The key that signs the caller assertion agents' tools receive (ADR-025). */
@@ -287,6 +289,25 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       },
     });
 
+    // For use cases with enableContentCheck: document passages and tool results.
+    // Prompt attacks only, so personal details in documents aren't masked and
+    // nothing else is charged for. HIGH, so it acts on low confidence too: planted
+    // instructions often score low, and ordinary passages, checked 1,000
+    // characters at a time, scored nothing.
+    const contentGuardrail = new cdk.CfnResource(this, "ContentGuardrail", {
+      type: "AWS::Bedrock::Guardrail",
+      properties: {
+        Name: names.name("content-guardrail"),
+        Description: "Prompt-attack check on passages and tool results. Not for use cases: it has no other policy",
+        // Never shown: what fails is left out
+        BlockedInputMessaging: "Prompt attack found.",
+        BlockedOutputsMessaging: "Prompt attack found.",
+        ContentPolicyConfig: {
+          FiltersConfig: [{ Type: "PROMPT_ATTACK", InputStrength: "HIGH", OutputStrength: "NONE" }],
+        },
+      },
+    });
+
     // ── AgentCore WorkloadIdentity ───────────────────────────────────────────
     // Enables Strands agents to authenticate to external OAuth-protected services
     // (Slack, Salesforce, custom APIs) without managing credentials in Lambda env vars.
@@ -318,6 +339,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       judgeGuardrail: {
         id: judgeGuardrail.getAtt("GuardrailId").toString(),
         arn: judgeGuardrail.getAtt("GuardrailArn").toString(),
+      },
+      contentGuardrail: {
+        id: contentGuardrail.getAtt("GuardrailId").toString(),
+        arn: contentGuardrail.getAtt("GuardrailArn").toString(),
       },
       agentWorkloadIdentityArn: agentWorkloadIdentity.workloadIdentityArn,
       cognitoDomain,

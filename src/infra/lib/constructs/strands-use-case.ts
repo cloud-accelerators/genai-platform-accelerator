@@ -129,6 +129,12 @@ export interface StrandsUseCaseProps extends UseCaseListingProps, UseCaseAccessP
 
   /** Bedrock Guardrail ID to apply on every inference call. */
   guardrailId?: string;
+  /**
+   * Check its documents' passages and its tools' results for prompt attacks, and leave
+   * out any that fail. Defaults to false.
+   * An agent Lambda's own code must pass the setting to its searches and check its tools itself.
+   */
+  enableContentCheck?: boolean;
 
   /** Daily token budget for this use case across all users. */
   dailyTokenBudget?: number;
@@ -227,6 +233,7 @@ export class StrandsUseCase extends Construct {
     if (props.judgePromptId)      item["judgePromptId"]      = { S: props.judgePromptId };
     if (props.judgePromptVersion) item["judgePromptVersion"] = { S: props.judgePromptVersion };
     if (props.guardrailId)        item["guardrailId"]        = { S: props.guardrailId };
+    if (props.enableContentCheck !== undefined) item["enableContentCheck"] = { BOOL: props.enableContentCheck };
     if (props.dailyTokenBudget)   item["dailyTokenBudget"]   = { N: String(props.dailyTokenBudget) };
 
     Object.assign(item, listingAttributes(props.useCaseId, props));

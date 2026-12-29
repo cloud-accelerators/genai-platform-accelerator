@@ -132,6 +132,7 @@ def handler(event: dict, context: LambdaContext) -> dict:
                                   "rerankModelId": use_case_cfg.get("rerankModelId"),
                                   # Left out, inbound-rag searches by keyword where the backend can
                                   "enableKeywordSearch": use_case_cfg.get("enableKeywordSearch"),
+                                  "enableContentCheck": use_case_cfg.get("enableContentCheck"),
                                   "requestId": request_id, "useCaseId": use_case_id})
 
         chunks  = rag_result.get("chunks", [])

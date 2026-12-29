@@ -295,7 +295,7 @@ def test_update_rejects_an_unknown_grounding_mode(monkeypatch):
 _SETTINGS = {
     "dailyTokenBudget": 500000, "maxTokens": 4096, "maxConversationTurns": 10,
     "similarityThreshold": 1, "enableStreaming": True, "enableConversationMemory": False,
-    "enableReranking": False, "enableKeywordSearch": False,
+    "enableReranking": False, "enableKeywordSearch": False, "enableContentCheck": True,
     "fallbackModelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0", "chunkStrategy": "hierarchical",
 }
 
@@ -338,7 +338,7 @@ def test_update_sets_a_use_case_budget(monkeypatch):
     ("maxTokens", 0), ("maxConversationTurns", 1.5),
     ("similarityThreshold", 1.5), ("similarityThreshold", "0.9"),
     ("enableStreaming", "true"), ("enableConversationMemory", 1), ("enableReranking", "false"),
-    ("enableKeywordSearch", "false"),
+    ("enableKeywordSearch", "false"), ("enableContentCheck", "true"),
     ("fallbackModelId", ""), ("chunkStrategy", "sentence"),
 ])
 def test_validate_rejects_a_setting_of_the_wrong_kind(field, value):

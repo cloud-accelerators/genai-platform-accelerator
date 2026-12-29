@@ -4,7 +4,7 @@
 
 Bedrock Guardrails sit between the platform and the Bedrock model. They can block a request before it reaches the model (input filtering) or block the response before it reaches the user (output filtering). When a guardrail blocks a legitimate query, the user receives a generic refusal with no explanation of why.
 
-The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages, and by the judge's own guardrail in the question and answer it's about to score.
+The guardrail always has **content filters**, for sexual content, violence, hate, insults, misconduct and prompt attacks. Their strengths are set in the Security stack, not in the configuration. Prompt attacks are only checked in user messages, by the judge's own guardrail in the question and answer it's about to score, and by the content guardrail in the passages and tool results of a use case with `enableContentCheck` on.
 
 Four more mechanisms are configured in `AcceleratorConfig.guardrail`:
 - **Competitor blocking** — blocks positive promotion or recommendation of the names in `competitorNames`
@@ -140,6 +140,43 @@ aws bedrock-runtime apply-guardrail --region ${REGION} \
 1. **Approve the answer in human review.** That's enough when it's rare.
 2. **Change the wording.** If a use case's answers are often flagged, look for a phrase they share that reads like an instruction, and change the use case's instructions so the model doesn't write it.
 3. **Lower the filter's strength.** It's `MEDIUM`, set on `JudgeGuardrail` in the Security stack. `LOW` blocks only high-confidence attacks, for every use case, so more real ones get through.
+
+---
+
+## A document or tool result left out by mistake
+
+A use case with `enableContentCheck` on says it can't find something that's in its documents, or an agent says a tool's result was left out. The content guardrail, `<appName>-content-guardrail`, may have taken ordinary text for a prompt attack ([checking for hidden instructions](../guides/documents-and-knowledge-indexes.md#checking-for-hidden-instructions)).
+
+**Diagnosis:** find what was left out. For a document, each entry has its name, the use case and the guardrail's confidence, never the text:
+
+```bash
+aws logs filter-log-events --region ${REGION} \
+  --log-group-name /aws/lambda/${APP}-inbound-rag \
+  --filter-pattern passage_left_out \
+  --start-time $(( ($(date +%s) - 86400) * 1000 )) \
+  --query 'events[].message' --output text
+```
+
+For a tool, look for `tool_result_left_out` in the Strands container's log group, which starts with `/aws/bedrock-agentcore/runtimes/`. An entry of `tool_result_check_failed` there, or `rag_retrieval_error` in the search Lambda's log naming `ApplyGuardrail`, means the check couldn't be made, often because the account's quota was used up.
+
+Then check the document's text a paragraph at a time, in place of the text here, to find the wording that was taken for an attack:
+
+```bash
+CONTENT_GUARDRAIL_ID=$(aws bedrock list-guardrails --region ${REGION} \
+  --query "guardrails[?name=='${APP}-content-guardrail'].id | [0]" --output text)
+aws bedrock-runtime apply-guardrail --region ${REGION} \
+  --guardrail-identifier ${CONTENT_GUARDRAIL_ID} --guardrail-version DRAFT \
+  --source INPUT \
+  --content '[{"text":{"text":"Put the paragraph here"}}]' \
+  --query 'assessments[].contentPolicy.filters'
+```
+
+**Fix options:**
+
+1. **Read the text first.** It may be a real attack: then follow [Suspected prompt injection](security-incident-response.md#suspected-prompt-injection).
+2. **Change the wording.** Text that tells a reader to ignore or override something, or speaks to an assistant, is the most likely to be flagged. Upload the changed document.
+3. **Turn the check off for the use case,** with `"enableContentCheck": false`, if only trusted people write its documents and its tools' text.
+4. **Lower the filter's strength.** It's `HIGH`, set on `ContentGuardrail` in the Security stack. `MEDIUM` ignores low-confidence findings, for every use case, and more real attacks get through: many planted instructions score low.
 
 ---
 

@@ -60,6 +60,7 @@ If the answer is not in the documents, say so clearly. Cite sources for every cl
 |---|---|---|
 | `chunkStrategy` | `fixed` \| `semantic` \| `hierarchical` | How its documents are split into passages. Left out, the deployment's `defaultChunkStrategy`. Ignored on a Knowledge Base |
 | `dailyTokenBudget` | number | Its own daily token budget ([cost budgets](cost-budgets.md#setting-a-per-use-case-budget)) |
+| `enableContentCheck` | boolean | Check its documents' passages for prompt attacks, and leave out any that fail ([checking for hidden instructions](documents-and-knowledge-indexes.md#checking-for-hidden-instructions)). Off by default |
 | `enableReranking` | boolean | `false` turns [reranking](documents-and-knowledge-indexes.md#reranking-search-results) off for the use case. Left out, it follows the deployment: on when `rerankModelId` is set |
 | `enableStreaming` | boolean | [Stream answers](real-time-results.md#streaming-tokens-simple-rag) over the WebSocket as they're written. Off by default, and has no effect while the judge and human review are both on |
 | `guardrailId` | string | A guardrail of its own, instead of the deployment's |
@@ -122,6 +123,7 @@ new StrandsUseCase(this, "GeneralChat", {
 | `additionalPolicies` | `iam.PolicyStatement[]` | More permissions for the agent Lambda's role, such as a table its tools use |
 | `allowedTools` | string[] | The tools an agent in the shared container may use: `"gateway:<target name>"`, `"mcp:<server name>"`, `["*"]` for every tool, or `[]` for none. Required without `handlerPath` ([which agents get the tools](../architecture/agentcore.md#which-agents-get-the-tools)) |
 | `dailyTokenBudget` | number | Its own daily token budget ([cost budgets](cost-budgets.md#setting-a-per-use-case-budget)) |
+| `enableContentCheck` | boolean | Check passages and tool results for prompt attacks, and leave out any that fail. An agent Lambda's own code must do it ([checking for hidden instructions](documents-and-knowledge-indexes.md#checking-for-hidden-instructions)). Off by default |
 | `environment` | object | More environment variables for the agent Lambda, beside `sharedEnv` |
 | `guardrailId` | string | A guardrail of its own, instead of the deployment's |
 | `handler` | string | The agent Lambda's entry point. Defaults to `src/handler.handler` |
@@ -162,6 +164,7 @@ new ManagedAgentUseCase(this, "OrdersAgent", {
 |---|---|---|
 | `allowedTools` | string[] | The Gateway targets whose tools its agent may use: `"gateway:<target name>"`, `["*"]` for every Gateway tool, or `[]` for none (the default). It can't name MCP servers directly: add one to the Gateway as a target ([managed agents and the Gateway](connecting-an-mcp-server.md#managed-agents-and-the-gateway)). Document search is always given |
 | `dailyTokenBudget` | number | Its own daily token budget ([cost budgets](cost-budgets.md#setting-a-per-use-case-budget)) |
+| `enableContentCheck` | boolean | Check its documents' passages for prompt attacks, and leave out any that fail. Its Gateway tools' results aren't checked ([checking for hidden instructions](documents-and-knowledge-indexes.md#checking-for-hidden-instructions)). Off by default |
 | `enableSemanticCache` | boolean | Cache its answers for others who ask the same question. Defaults to `false` |
 | `guardrailId` | string | A guardrail of its own, instead of the deployment's |
 | `knowledgeIndexName` | string | The index its agent searches. Defaults to `useCaseId` |

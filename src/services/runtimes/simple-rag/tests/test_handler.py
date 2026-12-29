@@ -59,6 +59,7 @@ def test_handler_sends_the_use_case_backend_to_inbound_rag(monkeypatch):
     assert payloads[0]["rerankModelId"] is None
     # Left out, inbound-rag searches by keyword where the backend can
     assert payloads[0]["enableKeywordSearch"] is None
+    assert payloads[0]["enableContentCheck"] is None
 
 
 def test_handler_sends_the_use_case_search_settings_to_inbound_rag(monkeypatch):
@@ -69,11 +70,13 @@ def test_handler_sends_the_use_case_search_settings_to_inbound_rag(monkeypatch):
     event["useCaseConfig"]["enableReranking"] = False
     event["useCaseConfig"]["rerankModelId"] = "cohere.rerank-v3-5:0"
     event["useCaseConfig"]["enableKeywordSearch"] = False
+    event["useCaseConfig"]["enableContentCheck"] = True
     with patch("handler.invoke_model", return_value=MODEL_RESPONSE):
         handler.handler(event, _ctx())
     assert payloads[0]["enableReranking"] is False
     assert payloads[0]["rerankModelId"] == "cohere.rerank-v3-5:0"
     assert payloads[0]["enableKeywordSearch"] is False
+    assert payloads[0]["enableContentCheck"] is True
 
 def test_handler_returns_answer_and_sources(monkeypatch):
     import handler

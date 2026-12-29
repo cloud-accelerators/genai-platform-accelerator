@@ -613,6 +613,8 @@ export class AcceleratorOrchestrationStack extends cdk.Stack {
       // fewer than sharedEnv will hold as it grows
       environmentVariables: {
         BEDROCK_MODEL_ID: sharedEnv.BEDROCK_MODEL_ID,
+        // Checks tool results, for use cases with enableContentCheck
+        CONTENT_GUARDRAIL_ID: so.contentGuardrail.id,
         // Model failures are counted here, so the circuit can switch an agent's model
         COST_BUDGET_TABLE: sharedEnv.COST_BUDGET_TABLE,
         INBOUND_RAG_FN:   sharedEnv.INBOUND_RAG_FN,
