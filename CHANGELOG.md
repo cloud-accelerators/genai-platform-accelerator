@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.13.0](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.3...v0.13.0) (2026-12-29)
+
+
+### Features
+
+* alarm on guardrail interventions and count callers (NFR-5) ([#798](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/798)) ([09e01c6](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/09e01c6b4661458d35d51f5b7783c434fb78e3bc))
+* check Knowledge Bases' embedding models for retirement (FR-37) ([#802](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/802)) ([91d67e8](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/91d67e8389a4149a6d1cdc1cb17765ab22d1a667))
+* check passages and tool results for attacks (FR-130) ([#797](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/797)) ([0c04450](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/0c04450acbd7f11c7a3a0c86afe514bb1cec95e1))
+* check the judge's input for prompt attacks (FR-15) ([#789](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/789)) ([eb89a62](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/eb89a62cc2c89a1221b3626f30eb91ddb730b25d))
+* get the judge's verdict in a fixed format (FR-15) ([#788](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/788)) ([fd1f5a2](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/fd1f5a2c5577a0b0c7321249240869c29ca18564))
+* keep a history of each use case's changes (FR-2) ([#799](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/799)) ([e9d3597](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/e9d35976abdce9d80791361c36635373038761d0))
+* make the review queue recoverable (NFR-8) ([#800](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/800)) ([193921e](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/193921e4e0c393b6d338f506dab1bbd79dde11e8))
+* tag agents' tool results as data (FR-130) ([#796](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/796)) ([28292aa](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/28292aa5218f53f70ca9bca4ca84cddccb5c3587))
+* tag documents and pipeline steps as data (FR-130) ([#793](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/793)) ([1d833f3](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/1d833f31875ac54fd6dfbebd4ef540ffe2f7eb24))
+* write and rehearse the steps for restoring data (FR-77) ([#801](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/801)) ([4a71a95](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/4a71a959c2274c68529b4dbb7b28c7fa8bd46bf6))
+
+
+### Bug Fixes
+
+* stop the judge marking good answers down for no sources (FR-15) ([#792](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/792)) ([0cf3c45](https://github.com/cloud-accelerators/genai-platform-accelerator/commit/0cf3c453c35a9b54f8e109d020a37c41a415e8f5)), closes [#791](https://github.com/cloud-accelerators/genai-platform-accelerator/issues/791)
+
 ## [0.12.3](https://github.com/cloud-accelerators/genai-platform-accelerator/compare/v0.12.2...v0.12.3) (2026-12-25)
 
 
