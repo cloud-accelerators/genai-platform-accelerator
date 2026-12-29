@@ -102,6 +102,7 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
 
   const so: SecurityOutputs = {
     bedrockGuardrailId:      'mock-guardrail-id',
+    judgeGuardrail:          { id: 'mock-judge-guardrail-id', arn: 'mock-judge-guardrail-arn' },
     userPool: cognito.UserPool.fromUserPoolId(
       foundationHelper, 'UserPool', 'eu-west-1_mockpool',
     ),

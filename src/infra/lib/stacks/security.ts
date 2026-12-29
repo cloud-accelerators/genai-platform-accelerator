@@ -15,6 +15,8 @@ export interface SecurityOutputs {
   userPool: cognito.IUserPool;
   wafAclArn: string;
   bedrockGuardrailId: string;
+  /** The guardrail the judge checks a question and answer with: its only policy is prompt attacks. */
+  judgeGuardrail: { id: string; arn: string };
   agentWorkloadIdentityArn: string;
   cognitoDomain?: cognito.IUserPoolDomain;
   /** The key that signs the caller assertion agents' tools receive (ADR-025). */
@@ -266,6 +268,25 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       },
     });
 
+    // The judge's own guardrail, for text written to steer its score. Prompt
+    // attacks only: the deployment's guardrail has already applied the other
+    // policies, and each one is charged for. MEDIUM rather than HIGH because it
+    // reads answers too, and at HIGH an agent's booking summary read as user
+    // input was taken for an attack (ADR-024).
+    const judgeGuardrail = new cdk.CfnResource(this, "JudgeGuardrail", {
+      type: "AWS::Bedrock::Guardrail",
+      properties: {
+        Name: names.name("judge-guardrail"),
+        Description: "Prompt-attack check on what the LLM judge reads. Not for use cases: it has no other policy",
+        // Never shown: the judge returns its own verdict when this intervenes
+        BlockedInputMessaging: "Prompt attack found.",
+        BlockedOutputsMessaging: "Prompt attack found.",
+        ContentPolicyConfig: {
+          FiltersConfig: [{ Type: "PROMPT_ATTACK", InputStrength: "MEDIUM", OutputStrength: "NONE" }],
+        },
+      },
+    });
+
     // ── AgentCore WorkloadIdentity ───────────────────────────────────────────
     // Enables Strands agents to authenticate to external OAuth-protected services
     // (Slack, Salesforce, custom APIs) without managing credentials in Lambda env vars.
@@ -294,6 +315,10 @@ export class AcceleratorSecurityStack extends cdk.Stack {
       userPool,
       wafAclArn: wafAcl.attrArn,
       bedrockGuardrailId: guardrail.getAtt("GuardrailId").toString(),
+      judgeGuardrail: {
+        id: judgeGuardrail.getAtt("GuardrailId").toString(),
+        arn: judgeGuardrail.getAtt("GuardrailArn").toString(),
+      },
       agentWorkloadIdentityArn: agentWorkloadIdentity.workloadIdentityArn,
       cognitoDomain,
       callerAssertionKey,

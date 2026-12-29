@@ -255,9 +255,18 @@ describe('AcceleratorSecurityStack', () => {
     });
 
     it('has no grounding check (ADR-026), and keeps every other policy', () => {
-      const [guardrail] = Object.values(template.findResources('AWS::Bedrock::Guardrail'));
+      const [guardrail] = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
+        .filter(g => g.Properties.Name === 'accelerator-guardrail');
       expect(Object.keys(guardrail.Properties).filter(key => key.endsWith('PolicyConfig')).sort())
         .toEqual(['ContentPolicyConfig', 'SensitiveInformationPolicyConfig', 'TopicPolicyConfig']);
+    });
+
+    it("gives the judge a guardrail that only looks for prompt attacks, so it's charged for nothing else", () => {
+      const [guardrail] = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
+        .filter(g => g.Properties.Name === 'accelerator-judge-guardrail');
+      expect(Object.keys(guardrail.Properties).filter(key => key.endsWith('PolicyConfig'))).toEqual(['ContentPolicyConfig']);
+      expect(guardrail.Properties.ContentPolicyConfig.FiltersConfig)
+        .toEqual([{ Type: 'PROMPT_ATTACK', InputStrength: 'MEDIUM', OutputStrength: 'NONE' }]);
     });
   });
 });
