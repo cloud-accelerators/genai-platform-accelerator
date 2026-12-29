@@ -25,6 +25,8 @@ What to do when something goes wrong in operation. Each runbook covers the sympt
 | [Guardrails False Positives](guardrails-false-positives.md) | Legitimate queries blocked by topic denial, PII or content filters |
 | [Pre-Validation False Positives](pre-validation-false-positives.md) | Comprehend blocking legitimate queries |
 | [Security Incident Response](security-incident-response.md) | API key or Cognito token compromised; suspected prompt injection |
+| **Lost data** | |
+| [Restoring Data](restoring-data.md) | Documents, conversations, reviews, use case settings, an index or a whole table deleted, overwritten or changed by mistake |
 | **Users** | |
 | [Managing Users](managing-users.md) | Adding, resetting and removing users; sending users their review outcomes; adding reviewers |
 

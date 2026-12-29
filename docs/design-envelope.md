@@ -148,7 +148,7 @@ The default vector store, S3 Vectors, isn't listed; check its current SLA.
 
 **No multi-region HA is built in.** A regional outage of Bedrock, the vector store or another service the platform uses will degrade or stop query processing. The automatic model failover feature (ADR-010) handles *model-level* failures, and the default `eu.` inference profiles route model calls across EU Regions (ADR-017), but nothing else fails over to another Region.
 
-DynamoDB point-in-time recovery is enabled on the conversations, metrics (audit), review queue, semantic cache, use-case history and use-case registry tables, so each can be restored to any second in the last 35 days. The other tables don't have it: they hold counters, connections and agent results that expire within days, or document ingestion records, which uploading the documents again rebuilds. RTO depends on your restoration procedure, which isn't written or automated yet.
+DynamoDB point-in-time recovery is enabled on the conversations, metrics (audit), review queue, semantic cache, use-case history and use-case registry tables, so each can be restored to any second in the last 35 days. The other tables don't have it: they hold counters, connections and agent results that expire within days, or document ingestion records, which uploading the documents again rebuilds. The knowledge and feedback buckets keep old versions of files for 90 days, and vector indexes are rebuilt from the documents. The steps are in [Restoring Data](runbooks/restoring-data.md). They're run by hand, so how long a restore takes depends on how soon someone starts it and how much there is to restore.
 
 ---
 
