@@ -457,7 +457,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] In the default `grounded` mode, the judge checks that the claims are in the sources and that the answer addresses the question
 - [x] The judge uses a different model from the answer
 - [x] The judge's prompt keeps the content it marks inside delimiters the content can't imitate
-- [ ] **(Medium)** A verdict with invalid JSON never breaks the judge: forced tool use with a JSON schema where the model supports it, the current parser as the fallback
+- [x] A verdict with invalid JSON never breaks the judge: forced tool use with a JSON schema where the model supports it, the current parser as the fallback
 - [ ] **(Medium)** The judge's input is checked for prompt attacks before it's scored
 - [ ] **(Low)** How often reviewers approve, unchanged, an answer the judge failed is reported per use case ([ADR-029])
 - [ ] *(Optional)* A set share of the answers the judge passes goes to review, so a person checks it isn't passing wrong ones
