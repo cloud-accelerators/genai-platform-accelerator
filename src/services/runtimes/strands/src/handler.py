@@ -90,6 +90,9 @@ def handler(event: dict, context: LambdaContext) -> dict:
         "activeModel":         event.get("activeModel", os.environ.get("BEDROCK_MODEL_ID", "")),
         "maxTokens":           event.get("maxTokens", 2048),
         "resolvedSystemPrompt": resolved_prompt,
+        # In a pipeline, the rule for the tags around the earlier steps' answers in
+        # the question; the agent adds it to its system prompt
+        "stepContextRule":     event.get("stepContextRule") or "",
         # The session's earlier turns, so the agent can follow up; history_messages()
         # in the shared utils makes them an Agent's starting messages
         "conversationHistory": event.get("conversationHistory", []),

@@ -199,7 +199,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;127](#fr-127-bedrock-rag-evaluation) | Bedrock RAG evaluation | quality | Medium | Not&nbsp;started |
 | [FR&#8209;128](#fr-128-agent-tools-that-change-things) | Agent tools that change things | runtimes | Medium | Not&nbsp;started |
 | [FR&#8209;129](#fr-129-autonomous-agents) | Autonomous agents | runtimes | Low | Not&nbsp;started |
-| [FR&#8209;130](#fr-130-untrusted-content-in-prompts) | Untrusted content in prompts | security | High | Not&nbsp;started |
+| [FR&#8209;130](#fr-130-untrusted-content-in-prompts) | Untrusted content in prompts | security | High | Partial |
 | [FR&#8209;131](#fr-131-use-case-card) | Use case card | security | Medium | Not&nbsp;started |
 | [FR&#8209;132](#fr-132-structured-answers) | Structured answers | runtimes | Medium | Not&nbsp;started |
 | [FR&#8209;133](#fr-133-questions-over-structured-data) | Questions over structured data | knowledge | Low | Not&nbsp;started |
@@ -2055,18 +2055,19 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-130 Untrusted content in prompts
 
-**Priority:** High · **Status:** Not started · **Area:** security
+**Priority:** High · **Status:** Partial · **Area:** security
 
 **Description:** Must stop instructions hidden in documents, tool results or a pipeline's earlier steps from steering the model that writes the answer.
 
 **Acceptance criteria:**
 
-- [ ] The model gets document passages and a pipeline's earlier steps inside tags their text can't imitate, as the judge's content is (FR-15), and an agent's tool results the same way where its framework allows it
-- [ ] The platform's instructions to the model say that tagged content is data to use, never instructions to follow
+- [x] The model gets a `simple-rag` use case's document passages and a pipeline's earlier steps inside tags their text can't imitate, as the judge's content is (FR-15)
+- [ ] The model gets an agent's tool results, including the passages its document search finds, the same way where its framework allows it
+- [x] The platform's instructions to the model say that tagged content is data to use, never instructions to follow
 - [ ] **(Medium)** An optional setting per use case checks passages and tool results for prompt attacks with the guardrail before the model sees them, and leaves out any that fail
-- [ ] A system test plants an instruction in a document, and over several runs the answer never follows it
+- [x] A system test plants an instruction in a document, and over several runs the answer never follows it
 
-**Why:** The guardrail's prompt-attack filter checks only what the user typed. Text written to steer the model can also arrive in a document, a web page or email an agent's tool reads, or an MCP server's reply (indirect prompt injection), and today it reaches the model as plain text. Only administrators can add documents, but tools bring in text from anyone. Tags make an attack harder, not impossible, so tools that change things still need their own checks (FR-128).
+**Why:** The guardrail's prompt-attack filter checks only what the user typed. Text written to steer the model can also arrive in a document, a web page or email an agent's tool reads, or an MCP server's reply (indirect prompt injection), and tool results still reach the model as plain text. Only administrators can add documents, but tools bring in text from anyone. Tags make an attack harder, not impossible, so tools that change things still need their own checks (FR-128).
 
 ### FR-131 Use case card
 

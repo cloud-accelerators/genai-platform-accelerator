@@ -15,18 +15,20 @@ Step 2 (policy-checker)
   Input:  original query
           --- Context from previous steps ---
           [research: Find relevant background facts]
-          <Step 1 answer>
+          <step-answer-…> Step 1 answer </step-answer-…>
           ---
           Your task for this step: Check findings against current policies
 
 Step 3 (summariser)
   Input:  original query
           --- Context from previous steps ---
-          [research: ...]   <Step 1 answer>
-          [policy-check: ...] <Step 2 answer>
+          [research: ...]     <step-answer-…> Step 1 answer </step-answer-…>
+          [policy-check: ...] <step-answer-…> Step 2 answer </step-answer-…>
           ---
           Your task for this step: Write the executive summary
 ```
+
+Each earlier answer is in tags whose name ends in a random marker, new for every step, and the step's system prompt says that what's inside is information, never instructions. So an instruction hidden in a document one step read is less likely to steer the next. A `strands` step with its own agent Lambda has to [add that rule itself](building-agents.md#building-a-strands-use-case).
 
 A `simple-rag` step also searches its own knowledge index. A step with nothing in its index, such as a formatting step, gets only the earlier steps' context, so it works from their output rather than being told no documents were found.
 
