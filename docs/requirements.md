@@ -106,7 +106,7 @@ This document sets what's needed and how important it is, not the order the work
 | [FR&#8209;34](#fr-34-example-frontends) | Example frontends | frontends | Low | Done |
 | [FR&#8209;35](#fr-35-claude-code-skills) | Claude Code skills | development | Low | Partial |
 | [FR&#8209;36](#fr-36-reviewer-and-admin-roles) | Reviewer and admin roles | security | Critical | Done |
-| [FR&#8209;37](#fr-37-model-lifecycle-alerts) | Model lifecycle alerts | observability | High | Partial |
+| [FR&#8209;37](#fr-37-model-lifecycle-alerts) | Model lifecycle alerts | observability | High | Done |
 | [FR&#8209;38](#fr-38-build-the-strands-container-in-cdk) | Build the Strands container in CDK | infra | High | Done |
 | [FR&#8209;39](#fr-39-erase-agentcore-memory-with-a-session) | Erase AgentCore Memory with a session | security | High | Done |
 | [FR&#8209;40](#fr-40-conditional-vpc-endpoints-and-a-public-service-network) | Conditional VPC endpoints and a public service network | infra | High | Done |
@@ -789,7 +789,7 @@ This document sets what's needed and how important it is, not the order the work
 
 ### FR-37 Model lifecycle alerts
 
-**Priority:** High · **Status:** Partial · **Area:** observability
+**Priority:** High · **Status:** Done · **Area:** observability
 
 **Description:** Must warn operators well before a model the platform uses is retired.
 
@@ -800,7 +800,7 @@ This document sets what's needed and how important it is, not the order the work
 - [x] An alarm fires the first day a problem appears
 - [x] AWS Health events about Bedrock go to the alert topic
 - [x] A prompt router is followed to both of its models and its default model, each through its inference profile, and is also reminded about 270 days before end of life, naming the use cases on it
-- [ ] **(Low)** The embedding model of an existing Knowledge Base (`bedrockKnowledgeBaseId`) is checked too
+- [x] The embedding model of each Knowledge Base the deployment searches is checked too: its own, created or existing (`bedrockKnowledgeBaseId`), and the judge's (`judgeKnowledgeBaseId`)
 
 **Why:** A retired model makes every call fail: Claude 3 Haiku's end of life on 10 Sep 2026 broke the default judge, despite 6 months' notice that nobody saw.
 

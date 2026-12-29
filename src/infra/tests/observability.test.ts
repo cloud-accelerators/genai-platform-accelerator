@@ -22,7 +22,7 @@ import {
 function build(configOverrides: Partial<AcceleratorConfig> = {}): Template {
   const app = createTestApp();
 
-  const foundation = buildFoundationStack(app);
+  const foundation = buildFoundationStack(app, { ...mockConfig, ...configOverrides });
 
   // Minimal helper stack — provides the Lambda and SFN that observability metrics depend on.
   const orchHelperStack = new cdk.Stack(app, 'OrchHelper', { env: TEST_ENV });
@@ -321,6 +321,40 @@ describe('AcceleratorObservabilityStack', () => {
       const fn = Object.values(t.findResources('AWS::Lambda::Function'))
         .find((f: any) => f.Properties.Environment?.Variables?.KNOWLEDGE_BASE_PARSING_MODEL_ID !== undefined) as any;
       expect(fn.Properties.Environment.Variables.KNOWLEDGE_BASE_PARSING_MODEL_ID).toBe('eu.amazon.nova-lite-v1:0');
+    });
+
+    const knowledgeBaseAccess = (t: Template) => Object.values(t.findResources('AWS::IAM::Policy'))
+      .filter(p => JSON.stringify(p.Properties.Roles).includes('ModelLifecycleFn'))
+      .flatMap(p => p.Properties.PolicyDocument.Statement as any[])
+      .filter(s => [s.Action].flat().includes('bedrock:GetKnowledgeBase'));
+    const knowledgeBaseEnv = (t: Template) => {
+      const fns = t.findResources('AWS::Lambda::Function', { Properties: { FunctionName: 'accelerator-model-lifecycle' } });
+      const env = Object.values(fns)[0].Properties.Environment.Variables;
+      return [env.BEDROCK_KB_ID, env.JUDGE_KB_ID];
+    };
+    const ownKnowledgeBase: Partial<AcceleratorConfig> =
+      { bedrockKnowledgeBaseId: 'KB123', bedrockKnowledgeBaseDataSourceId: 'DS123', enableBedrockKnowledgeBase: true };
+
+    it('can look up no Knowledge Base when the deployment has none', () => {
+      expect(knowledgeBaseEnv(template)).toEqual(['', '']);
+      expect(knowledgeBaseAccess(template)).toEqual([]);
+    });
+
+    it("can look up the deployment's Knowledge Base, and no other", () => {
+      const t = build(ownKnowledgeBase);
+      expect(knowledgeBaseEnv(t)).toEqual(['KB123', '']);
+      const statements = knowledgeBaseAccess(t);
+      expect(statements).toHaveLength(1);
+      expect(statements[0].Action).toBe('bedrock:GetKnowledgeBase');
+      expect(JSON.stringify(statements[0].Resource)).toMatch(/:knowledge-base\/KB123"/);
+      expect(JSON.stringify(statements[0].Resource)).not.toContain('*');
+    });
+
+    it("can look up the judge's Knowledge Base only when the judge searches it", () => {
+      const judged = build({ ...ownKnowledgeBase, judgeGroundingSource: 'bedrock-kb', judgeKnowledgeBaseId: 'JKB1' });
+      expect(knowledgeBaseEnv(judged)).toEqual(['KB123', 'JKB1']);
+      expect(knowledgeBaseAccess(judged)[0].Resource).toHaveLength(2);
+      expect(knowledgeBaseEnv(build({ judgeKnowledgeBaseId: 'JKB1' }))).toEqual(['', '']);
     });
 
     it('uses fallbackModelId when it is set', () => {

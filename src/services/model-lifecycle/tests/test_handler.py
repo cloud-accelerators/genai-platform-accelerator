@@ -124,6 +124,96 @@ def test_checks_the_rerank_model_in_the_region_it_is_called_in(run, monkeypatch)
     assert "rerankModelId" in sns.publish.call_args.kwargs["Message"]
 
 
+# ── Knowledge Bases' embedding models ─────────────────────────────────────────
+
+TITAN_ARN = "arn:aws:bedrock:eu-west-2::foundation-model/amazon.titan-embed-text-v2:0"
+COHERE_ARN = "arn:aws:bedrock:eu-west-2::foundation-model/cohere.embed-multilingual-v3"
+
+
+@pytest.fixture
+def knowledge_bases(monkeypatch):
+    """Set the embedding model ARN (or error) of each Knowledge Base; returns the bedrock-agent mock."""
+    import handler
+    client = MagicMock()
+
+    def _set(models):
+        def get(knowledgeBaseId):
+            model = models[knowledgeBaseId]
+            if isinstance(model, Exception):
+                raise model
+            config = {"type": "VECTOR", "vectorKnowledgeBaseConfiguration": {"embeddingModelArn": model}} \
+                if model else {"type": "KENDRA"}
+            return {"knowledgeBase": {"knowledgeBaseConfiguration": config}}
+        client.get_knowledge_base.side_effect = get
+        return client
+    monkeypatch.setattr(handler, "_bedrock_agent", client)
+    # As the Region is read when the module loads, before ENV is set
+    monkeypatch.setattr(handler, "REGION", ENV["AWS_REGION"])
+    return _set
+
+
+def test_warns_when_a_knowledge_bases_embedding_model_is_retiring(run, knowledge_bases, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    knowledge_bases({"KB1": COHERE_ARN})
+    result, sns = run(lifecycles={"cohere.embed-multilingual-v3": _legacy(30)})
+    assert [(p["configuredId"], p["usedBy"]) for p in result["problems"]] == [
+        ("cohere.embed-multilingual-v3", ["embedding model of Knowledge Base KB1"])]
+    assert "embedding model of Knowledge Base KB1" in sns.publish.call_args.kwargs["Message"]
+
+
+def test_a_knowledge_base_on_the_deployments_embedding_model_adds_no_second_entry(run, knowledge_bases, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    knowledge_bases({"KB1": TITAN_ARN})
+    result, _ = run()
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["amazon.titan-embed-text-v2:0"] == ["embeddingModelId", "embedding model of Knowledge Base KB1"]
+    assert len(used) == 3
+
+
+def test_checks_the_judges_own_knowledge_base_too(run, knowledge_bases, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    monkeypatch.setenv("JUDGE_KB_ID", "KB2")
+    knowledge_bases({"KB1": TITAN_ARN, "KB2": COHERE_ARN})
+    result, _ = run()
+    used = {c["configuredId"]: c["usedBy"] for c in result["checked"]}
+    assert used["cohere.embed-multilingual-v3"] == ["embedding model of Knowledge Base KB2"]
+
+
+def test_looks_a_shared_knowledge_base_up_once(run, knowledge_bases, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    monkeypatch.setenv("JUDGE_KB_ID", "KB1")
+    client = knowledge_bases({"KB1": TITAN_ARN})
+    run()
+    client.get_knowledge_base.assert_called_once_with(knowledgeBaseId="KB1")
+
+
+def test_looks_nothing_up_without_a_knowledge_base(run, knowledge_bases):
+    client = knowledge_bases({})
+    result, _ = run()
+    client.get_knowledge_base.assert_not_called()
+    assert len(result["checked"]) == 3
+
+
+def test_a_knowledge_base_that_cant_be_read_doesnt_stop_the_check(run, knowledge_bases, monkeypatch):
+    import handler
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    monkeypatch.setenv("JUDGE_KB_ID", "KB2")
+    knowledge_bases({"KB1": _client_error("AccessDeniedException"), "KB2": COHERE_ARN})
+    with patch.object(handler.logger, "warning") as warning:
+        result, _ = run()
+    assert warning.call_args.args == ("model_lifecycle_without_knowledge_base",)
+    assert warning.call_args.kwargs["extra"] == {"knowledge_base_id": "KB1"}
+    used = {c["configuredId"] for c in result["checked"]}
+    assert {"eu.anthropic.claude-sonnet-4-6", "cohere.embed-multilingual-v3"} <= used
+
+
+def test_a_knowledge_base_without_an_embedding_model_adds_nothing(run, knowledge_bases, monkeypatch):
+    monkeypatch.setenv("BEDROCK_KB_ID", "KB1")
+    knowledge_bases({"KB1": None})
+    result, _ = run()
+    assert len(result["checked"]) == 3
+
+
 def _rerank_arn(model_id):
     return f"arn:aws:bedrock:eu-central-1::foundation-model/{model_id}"
 

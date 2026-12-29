@@ -31,6 +31,13 @@ def test_checks_every_model_setting(deployment, report):
             "embeddingModelId"} <= settings, settings
 
 
+@pytest.mark.knowledge_base
+def test_checks_the_knowledge_bases_embedding_model(report):
+    """Missing when the check may not read the Knowledge Base: it logs that and carries on."""
+    settings = {s for entry in report["checked"] for s in entry["usedBy"]}
+    assert any(s.startswith("embedding model of Knowledge Base ") for s in settings), settings
+
+
 def test_every_model_in_use_can_be_found(report):
     missing = [p["configuredId"] for p in report["problems"] if p["status"] == "NOT_FOUND"]
     assert not missing, f"Bedrock can't find these models, so every call to them fails: {missing}"
