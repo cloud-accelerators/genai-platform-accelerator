@@ -82,7 +82,7 @@ Run them all after every deploy; together they take 40 minutes to an hour or mor
 | Folder | What it checks | Time and cost | Changes the deployment? |
 |---|---|---|---|
 | `api/` | Sign-in, sessions, async answers, input checks, the WAF and roles | Seconds | Yes, for the run ([below](#test-data-and-clean-up)) |
-| `checks/` | Pre-validation, guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
+| `checks/` | Pre-validation, guardrails, the judge, human review, scrubbing personal details from audit records and a use case's token budget | About a minute | Yes, for the run |
 | `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
 | `network/` | The network matches `serviceNetwork`, `agentcoreInVpc` and `networkMode` | Seconds; free | No, it only reads |
 | `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, the failure alarms, point-in-time recovery, and how long logs and old file versions are kept | A few minutes; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, the alarm email test up to 90 seconds for its result, the failure alarms up to 5 minutes, and the dead-letter queue alarms up to 20, since SQS can take 15 minutes to publish an empty queue's metrics again. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
