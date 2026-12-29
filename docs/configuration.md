@@ -179,6 +179,7 @@ Topic restrictions, competitor blocking, and PII handling applied to every Bedro
 
 | Field | Type | Default | Scope | Description |
 |---|---|---|---|---|
+| *(use case field)* `enableContentCheck` | boolean | `false` | Per-use-case | Check document passages and tool results for prompt attacks before the model reads them, with a separate guardrail, `<appName>-content-guardrail`, and leave out any that fail ([checking for hidden instructions](guides/documents-and-knowledge-indexes.md#checking-for-hidden-instructions)) |
 | `guardrail.competitorNames` | string[] | `[]` | Global | Competitor names the model will not promote |
 | `guardrail.deniedTopics` | string[] | `[]` | Global | Topics the model will refuse to discuss |
 | `guardrail.piiTypesToAnonymize` | string[] | see `env.example.json` | Global | PII types anonymised in the user's messages before they reach the model (e.g. `EMAIL`, `NAME`), in every runtime ([what's masked](#what-the-guardrail-masks)). `ADDRESS` isn't in the default list because it also matches place names: "What is the hotel cap in London?" reaches the model as "…in {ADDRESS}?". Add it only for use cases where users would type real postal addresses |
