@@ -192,7 +192,7 @@ Deleting the user doesn't delete what they did. A user can erase one of their co
 | Lambda logs and Step Functions error logs. They can hold user IDs, and error messages can include part of a question or answer. The platform doesn't log whole questions or answers, and Step Functions leaves inputs and outputs out | Kept | `logRetentionDays`, 90 days by default |
 | Memories AgentCore extracted from the session, used only by that use case | Deleted | 90-day expiry. It may start again if AgentCore updates the memory |
 | Old versions of replaced or deleted files in the knowledge and feedback buckets | Kept | 90 days after the file is replaced or deleted. S3 can take a little longer to remove them |
-| Point-in-time recovery copies of the conversations, audit record and cache tables. Deleted items can be restored from them, so repeat any erasures after a restore | Kept | 35 days |
+| Point-in-time recovery copies of the conversations, audit record, cache and review queue tables. Deleted items can be restored from them, so repeat any erasures after a restore | Kept | 35 days |
 | REST and WebSocket API logs. The access logs hold IP addresses, and the REST API's execution logs are set not to record full requests and responses | Kept | `logRetentionDays`, 90 days by default |
 | Reviewed answers added to the knowledge base, and their saved copies in the feedback bucket. They hold the reviewer's general question and the approved answer, not the user's question, but the reviewer could have missed a personal detail | Kept | Until removed ([removing every copy](feedback-loop-failures.md#removing-every-copy-of-a-correction)) |
 | Step Functions history of agent requests and human reviews, with the question and answer | Kept | 90 days after the run ends |

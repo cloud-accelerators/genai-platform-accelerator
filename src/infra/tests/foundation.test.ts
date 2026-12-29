@@ -158,6 +158,15 @@ describe('AcceleratorFoundationStack', () => {
       template.resourceCountIs('AWS::DynamoDB::Table', 9);
     });
 
+    it('has point-in-time recovery on every table that holds what nothing else can recreate', () => {
+      const recoverable = Object.values(template.findResources('AWS::DynamoDB::Table'))
+        .filter(t => t.Properties.PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled)
+        .map(t => t.Properties.TableName as string);
+      expect(recoverable.sort()).toEqual([
+        'accelerator-conversations', 'accelerator-hitl-queue', 'accelerator-metrics',
+        'accelerator-semantic-cache', 'accelerator-use-case-history', 'accelerator-use-case-registry']);
+    });
+
     it('streams every change to the registry, with the use case before and after', () => {
       template.hasResourceProperties('AWS::DynamoDB::Table', {
         TableName: 'accelerator-use-case-registry',

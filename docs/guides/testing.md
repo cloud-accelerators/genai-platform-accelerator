@@ -68,7 +68,8 @@ src/tests/
     runtimes/      simple-rag, the Strands agent, the managed agent, pipelines, Gateway and MCP server tools, caller identity and prompt routing
     knowledge/     ingestion, and a use case on a Bedrock Knowledge Base
     checks/        guardrails and human review
-    operations/    the daily model lifecycle check and its alarm, model failover and allowed models
+    operations/    the daily model lifecycle check and its alarm, model failover, allowed models and
+                   point-in-time recovery
     network/       the deployment's network matches its settings
     use_cases/     the example use cases, when the UseCases stack is deployed
   load/            many requests at once; optional
@@ -84,7 +85,7 @@ Run them all after every deploy; together they take 40 minutes to an hour or mor
 | `checks/` | Pre-validation, guardrails, the judge, human review and a use case's token budget | About a minute | Yes, for the run |
 | `knowledge/` | Ingestion of every document type, documents and golden datasets, Knowledge Bases and index moves | About a minute, plus up to five for the index move; up to five more with a Knowledge Base, while it syncs | Yes, for the run |
 | `network/` | The network matches `serviceNetwork`, `agentcoreInVpc` and `networkMode` | Seconds; free | No, it only reads |
-| `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, the failure alarms, and how long logs and old file versions are kept | A few minutes; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, the alarm email test up to 90 seconds for its result, the failure alarms up to 5 minutes, and the dead-letter queue alarms up to 20, since SQS can take 15 minutes to publish an empty queue's metrics again. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
+| `operations/` | The model lifecycle check, model failover, allowed models, AppConfig switches, alarm emails, the failure alarms, point-in-time recovery, and how long logs and old file versions are kept | A few minutes; the failover test asks two questions, the incident-switches test waits up to 90 seconds for the circuit breaker to re-read AppConfig, the alarm email test up to 90 seconds for its result, the failure alarms up to 5 minutes, and the dead-letter queue alarms up to 20, since SQS can take 15 minutes to publish an empty queue's metrics again. The disruptive test takes about two minutes and asks a few questions | Yes, briefly: see below |
 | `runtimes/` | Every runtime answering, agents' tools, caller identity and prompt routers | About a minute | Yes, for the run |
 | `use_cases/` | The example use cases, the airline example, deleting a use case, and the nightly evaluation | About three minutes; the evaluation runs twice (once in the background), each about 40 model and embedding calls, a few cents, outside the test user's budget | Yes, briefly: see below |
 

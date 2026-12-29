@@ -195,15 +195,13 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       projectionType: dynamodb.ProjectionType.ALL,
     });
 
-    // HITL table: pending human review items
+    // HITL table: human reviews, pending and decided. Nothing can recreate a reviewer's decision
     const hitlTable = new dynamodb.Table(this, "HitlTable", {
       tableName: names.name("hitl-queue"),
       partitionKey: { name: "reviewId", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       ...tableEncryption(dataKey),
-    });
-    acknowledge(hitlTable, {
-      "AwsSolutions-DDB3": "Point-in-time recovery for the review queue is open work under NFR-8",
     });
     hitlTable.addGlobalSecondaryIndex({
       indexName: "byStatus",
@@ -369,7 +367,8 @@ export class AcceleratorFoundationStack extends cdk.Stack {
       ...tableEncryption(dataKey),
     });
     acknowledge(ingestionTable, {
-      "AwsSolutions-DDB3": "Ingestion status only: uploading a document again rebuilds its record",
+      "AwsSolutions-DDB3": "Ingestion status only: uploading a document again rebuilds its record, " +
+        "and finds its old passages by searching the index. A restored record could list passages that have since changed",
     });
     ingestionTable.addGlobalSecondaryIndex({
       indexName: "byStatus",
