@@ -454,6 +454,7 @@ describe('AcceleratorObservabilityStack', () => {
       ['accelerator-caller-assertion-not-signed', 'CallerAssertionNotSigned', 1],
       ['accelerator-pii-scrub-failed',      'PiiScrubFailed',      1],
       ['accelerator-cache-entries-skipped', 'CacheEntriesSkipped', 1],
+      ['accelerator-guardrail-interventions-high', 'GuardrailIntervened', 10],
     ])('%s watches %s on the service dimension', (alarmName, metricName, threshold) => {
       template.hasResourceProperties('AWS::CloudWatch::Alarm', {
         AlarmName:  alarmName,
@@ -572,6 +573,14 @@ describe('AcceleratorObservabilityStack', () => {
       const body = JSON.stringify(dashboard.Properties.DashboardBody);
       expect(body).toContain('{GenAIAccelerator,UseCaseId,service}');
       expect(body).not.toContain('{GenAIAccelerator,UseCaseId}');
+    });
+
+    it('counts guardrail interventions per caller from both Lambdas that log them', () => {
+      const [dashboard] = Object.values(template.findResources('AWS::CloudWatch::Dashboard'));
+      const body = JSON.stringify(dashboard.Properties.DashboardBody);
+      expect(body).toContain("SOURCE '/aws/lambda/accelerator-runtime-router' | SOURCE '/aws/lambda/accelerator-async-postprocessor'");
+      expect(body).toContain('guardrail_intervened');
+      expect(body).toContain('by user_id');
     });
 
     it('shows how many use cases have no golden dataset, and evaluation scores per use case', () => {

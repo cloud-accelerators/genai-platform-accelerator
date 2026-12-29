@@ -212,7 +212,7 @@ This document sets what's needed and how important it is, not the order the work
 | [NFR&#8209;2](#nfr-2-protected-entry-point) | Protected entry point | security | Critical | Partial |
 | [NFR&#8209;3](#nfr-3-encryption) | Encryption | security | Critical | Done |
 | [NFR&#8209;4](#nfr-4-no-secrets-in-code-or-config) | No secrets in code or config | security | Critical | Done |
-| [NFR&#8209;5](#nfr-5-observability) | Observability | observability | High | Partial |
+| [NFR&#8209;5](#nfr-5-observability) | Observability | observability | High | Done |
 | [NFR&#8209;6](#nfr-6-latency) | Latency | runtimes | High | Done |
 | [NFR&#8209;7](#nfr-7-scale) | Scale | infra | High | Not&nbsp;started |
 | [NFR&#8209;8](#nfr-8-availability-and-recovery) | Availability and recovery | infra | High | Partial |
@@ -2178,7 +2178,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 
 ### NFR-5 Observability
 
-**Priority:** High · **Status:** Partial · **Area:** observability
+**Priority:** High · **Status:** Done · **Area:** observability
 
 **Description:** Must record what the platform does, so operators see failures and can follow a request end to end.
 
@@ -2189,7 +2189,7 @@ The targets and limits behind these are in the [design envelope](design-envelope
 - [x] A forced alarm's email action succeeds on a deployment
 - [x] Alarms on failed agent runs, server errors from the API, each dead-letter queue's depth, review failures and timeouts, and unsigned caller assertions
 - [x] Alarms on daily checks and nightly scores go back to OK by themselves
-- [ ] **(Medium)** An alarm when guardrail interventions rise sharply, and a dashboard query that counts them per caller, so someone trying prompt attacks is noticed
+- [x] An alarm when guardrail interventions rise sharply, and a dashboard query that counts them per caller, so someone trying prompt attacks is noticed
 
 **Why:** Operators must be alerted before users report a problem.
 

@@ -91,6 +91,7 @@ To stop the alarms without a NAT, the deployment needs a VPC endpoint for each s
 | `<appName>-eval-<metric>-degraded` | Documents, the index, the golden dataset, the model or the prompt changed, or the judge couldn't score some questions | Which use case and questions, then what changed | [Diagnosing a drop](ragas-evaluation.md#diagnosing-a-drop) |
 | `<appName>-eval-score-drop` | Something changed since the use case's last run: documents, the index, the model, the prompt or the judge model | What changed between the two runs | [A score fell since the last run](ragas-evaluation.md#a-score-fell-since-the-last-run) |
 | `<appName>-feedback-dlq-messages` | A reviewed answer couldn't be added to the knowledge base 3 times: the vector store or embedding model failed, or a permission or network error | The messages in `<appName>-feedback-dlq` and the feedback Lambda's log. Redrive them once fixed | [Corrections stuck in the dead-letter queue](feedback-loop-failures.md#corrections-stuck-in-the-dead-letter-queue) |
+| `<appName>-guardrail-interventions-high` | Someone trying one prompt attack after another, or a guardrail policy blocking harmless questions, often after a change to the guardrail or a new use case | Who and which use cases: the **Guardrail Interventions by Caller** table on the `<appName>-platform-health` dashboard | [Many guardrail interventions](#many-guardrail-interventions) |
 | `<appName>-high-hitl-rate` | The knowledge base is missing what users ask about, documents are out of date, or the use case's judge threshold is too strict | The escalated questions in the review queue | [High HITL rate](hitl-queue-management.md#high-hitl-rate) |
 | `<appName>-high-judge-fail-rate` | Answers aren't grounded in the passages found: missing or stale documents, a prompt change, or a model change | The judge's verdicts in the `llm-judge` log | [High HITL rate](hitl-queue-management.md#high-hitl-rate) |
 | `<appName>-high-p99-latency` | A slow or throttled model, a model failing over to its fallback, long answers, or a slow vector store | The router's log for slow requests, and whether a model's circuit is open | [Circuit Breaker and Failover](circuit-breaker-failover.md#how-to-tell-if-a-models-circuit-is-open) |
@@ -169,6 +170,21 @@ Before an agent runs, the agent dispatcher or pipeline executor asks KMS to sign
    - `ConnectTimeoutError`: there's no KMS endpoint in the VPC, so see [No route out of the private subnets](#no-route-out-of-the-private-subnets).
 
 The alarm goes back to `OK` once runs are signed again. Runs that went without an assertion aren't retried: their users can ask again.
+
+---
+
+## Many guardrail interventions
+
+The guardrail stepped in on 10 or more requests in 15 minutes, counting every use case and every policy: prompt attacks, denied topics, blocked words and personal details.
+
+1. **See who it was.** Open the `<appName>-platform-health` dashboard, set its time range to cover the alarm, and look at **Guardrail Interventions by Caller**. It gives each caller's user ID, how many there were, across how many use cases, and the latest.
+2. **Read what they asked.** The log entries don't say which policy stepped in. [Suspected prompt injection](security-incident-response.md#suspected-prompt-injection) shows how to find the requests and look them up in the audit log.
+3. **Act on what you find:**
+   - One caller with many attack-like questions: treat it as an incident, and disable the account if it continues ([Suspected prompt injection](security-incident-response.md#suspected-prompt-injection)).
+   - Many callers with ordinary questions: a policy is too strict, or was changed recently ([Guardrails False Positives](guardrails-false-positives.md)).
+   - A test account: someone was testing the guardrail, or running the system tests.
+
+Someone who spreads attempts out stays under the alarm's threshold, so look at the table now and then over a longer time range too.
 
 ---
 

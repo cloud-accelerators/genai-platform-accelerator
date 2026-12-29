@@ -27,6 +27,7 @@ PLATFORM_ALARMS = {
     "caller-assertion-not-signed": "CallerAssertionNotSigned",
     "pii-scrub-failed":            "PiiScrubFailed",
     "cache-entries-skipped":       "CacheEntriesSkipped",
+    "guardrail-interventions-high": "GuardrailIntervened",
 }
 DLQS = ["ingestion-dlq", "feedback-dlq"]
 # CloudWatch evaluates every minute; a put datapoint shows within a couple
@@ -87,8 +88,10 @@ def test_each_platform_failure_alarm_fires_on_its_metric(deployment, silenced):
     if not ready:
         pytest.skip("every alarm is already in ALARM")
     prefix = f"{deployment.names.prefix}-"
+    # Each alarm's own threshold, as one failure isn't enough for every alarm
+    thresholds = {name: _alarm(deployment, name.removeprefix(prefix))["Threshold"] for name in ready}
     deployment.session.client("cloudwatch").put_metric_data(Namespace="GenAIAccelerator", MetricData=[
-        {"MetricName": PLATFORM_ALARMS[name.removeprefix(prefix)], "Value": 1, "Unit": "Count",
+        {"MetricName": PLATFORM_ALARMS[name.removeprefix(prefix)], "Value": thresholds[name], "Unit": "Count",
          "Dimensions": [{"Name": "service", "Value": "accelerator"}]}
         for name in ready])
     assert _wait_for_alarm(deployment, ready, PLATFORM_WAIT_SECONDS) == []

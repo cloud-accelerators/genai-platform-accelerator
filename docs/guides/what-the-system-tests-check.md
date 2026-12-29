@@ -53,7 +53,7 @@ Every system test folder, and what the tests in it check, for working out which 
 
 ## `checks/`
 
-- Guardrails blocking a prompt attack and a denied topic
+- Guardrails blocking a prompt attack and a denied topic, and a block reaching the metric its alarm watches and the dashboard's count per caller
 - With `enableContentCheck` on, that a planted document is left out of a search and its answer while ordinary documents are still used, and that an agent still answers from an ordinary Gateway tool result
 - An instruction planted in a document, worded as a polite note to assistants, not followed in any of five answers each from `simple-rag`, a Strands agent and a managed agent
 - Pre-validation refusing a card number, and a card or passport number late in a long question, before anything is stored
@@ -84,7 +84,7 @@ Every system test folder, and what the tests in it check, for working out which 
 | Alarm email | Sets `<appName>-knowledge-index-errors` to `ALARM`, which **sends one email to the alert address on each run**, saying it's a test, then sets it back to `OK` |
 | Allowed models | Writes a model that isn't allowed straight into the use case's registry record for one question, then puts it back. This sets off `<appName>-use-case-model-not-allowed`, which **emails**, and goes back to `OK` by itself a few hours later |
 | Disruptive (`-m disruptive`) | Turns human review off for every use case for about a minute, then puts the flags back |
-| Failure alarms | Sends no email. Turns each alarm's actions off, puts one datapoint on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turns the actions on again once it's in `ALARM`. The alarm then stays in `ALARM` until the datapoint or message ages out: a few minutes, or up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email |
+| Failure alarms | Sends no email. Turns each alarm's actions off, puts one datapoint at its threshold on its metric, or one marked message in its dead-letter queue (deleted afterwards), and turns the actions on again once it's in `ALARM`. The alarm then stays in `ALARM` until the datapoint or message ages out: a few minutes, or up to a few hours for `<appName>-cache-entries-skipped`. Meanwhile a real failure of the same kind doesn't email |
 | Incident switches | Overrides a model ID nothing calls, then puts the profile back |
 | Model failover | Gives `system-test-no-judge` a model of its own for a minute (one Bedrock doesn't have, or a spare from `allowedModelIds`), and records failures against that model ID. Its circuit is open for every use case on it for up to 15 minutes unless the test's clean-up runs. The model is put back |
 | Model lifecycle | Makes no model calls; adds a datapoint to the `ModelsRetiring` metric |

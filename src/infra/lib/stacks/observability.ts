@@ -40,6 +40,9 @@ export const EVAL_SCORE_DROP_LIMIT = 0.1;
 /** The share (0–1) of a run's golden questions that can go unanswered before it alarms. */
 export const EVAL_FAILED_QUESTION_LIMIT = 0.2;
 
+/** How many guardrail interventions in 15 minutes, across the platform, it takes to alarm. */
+export const GUARDRAIL_INTERVENTION_LIMIT = 10;
+
 /**
  * The period of the alarms on once-a-day checks and nightly scores.
  *
@@ -260,6 +263,14 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
       platformMetric("CacheEntriesSkipped", cdk.Duration.hours(1)), 1,
       "A use case has more than 5,000 unexpired cached answers, so cache lookups skipped some. The " +
       "cache_entries_skipped log entry names it; see docs/runbooks/semantic-cache-invalidation.md");
+
+    // Counts every guardrail policy, so a few an hour are normal: this is for a
+    // run of them, such as someone trying one prompt attack after another
+    const guardrailBlocks = platformMetric("GuardrailIntervened", cdk.Duration.minutes(15));
+    alarmOnFailures("GuardrailInterventionsHigh", "guardrail-interventions-high", guardrailBlocks,
+      GUARDRAIL_INTERVENTION_LIMIT,
+      `The guardrail stepped in on ${GUARDRAIL_INTERVENTION_LIMIT} or more questions or answers in 15 minutes, so ` +
+      `someone may be trying prompt attacks. The ${names.name("platform-health")} dashboard counts them per caller`);
 
     // ── Platform health dashboard ───────────────────────────────────────────
     const dashboard = new cloudwatch.Dashboard(this, "PlatformHealthDashboard", {
@@ -755,6 +766,31 @@ export class AcceleratorObservabilityStack extends cdk.Stack {
         ],
         right: [
           oo.agentExecutionSfn.metricFailed({ period: cdk.Duration.minutes(5) }),
+        ],
+        width: 12, height: 6,
+      }),
+    );
+
+    // ── Dashboard row 3b: guardrail interventions ────────────────────────────
+    // Counted per caller from the logs, not with a metric dimension, which would
+    // make a metric for every user. The log groups are named, not referenced, so
+    // Observability doesn't lock their stack's exports
+    dashboard.addWidgets(
+      new cloudwatch.GraphWidget({
+        title: "Guardrail Interventions (15m)",
+        left: [guardrailBlocks],
+        leftAnnotations: [{ value: GUARDRAIL_INTERVENTION_LIMIT, label: "Alarm threshold", color: "#ff0000" }],
+        width: 12, height: 6,
+      }),
+      new cloudwatch.LogQueryWidget({
+        title: "Guardrail Interventions by Caller (top 20)",
+        logGroupNames: ["runtime-router", "async-postprocessor"].map(fn => `/aws/lambda/${names.name(fn)}`),
+        view: cloudwatch.LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'filter message = "guardrail_intervened"',
+          "stats count(*) as interventions, count_distinct(use_case_id) as use_cases, max(@timestamp) as latest by user_id",
+          "sort interventions desc",
+          "limit 20",
         ],
         width: 12, height: 6,
       }),

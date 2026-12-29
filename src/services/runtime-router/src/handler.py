@@ -43,6 +43,7 @@ from utils import (
     answer_settings,
     caller_groups,
     caller_id,
+    count_platform_wide,
     deployment_defaults,
     error,
     from_dynamodb,
@@ -803,6 +804,7 @@ def _answer(event: dict, request_id: str, started_at: str, user_id: str, use_cas
     if guardrail_intervened:
         logger.warning("guardrail_intervened", extra=dict(use_case_id=use_case_id))
         metrics.add_metric("GuardrailIntervened", MetricUnit.Count, 1)
+        count_platform_wide("GuardrailIntervened")
 
     # ── 8. Record token usage ────────────────────────────────────────────
     # Before the judge, whose own tokens are recorded after it, so they

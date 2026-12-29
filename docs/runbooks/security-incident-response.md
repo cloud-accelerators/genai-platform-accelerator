@@ -157,9 +157,9 @@ If the blocked traffic is legitimate (e.g. a batch integration), temporarily rai
 
 ## Suspected prompt injection
 
-**Signs:** responses contain instructions that appear to come from injected content rather than the knowledge base; the `GuardrailIntervened` metric rises. It counts every guardrail policy, not only prompt attacks.
+**Signs:** responses contain instructions that appear to come from injected content rather than the knowledge base; the `<appName>-guardrail-interventions-high` alarm fires. It counts every guardrail policy, not only prompt attacks.
 
-**1. Find requests the guardrail blocked.** The entries don't say which policy blocked them, so look up each `request_id` in the audit log. The router logs blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`. An attack the guardrail missed isn't in these logs:
+**1. Find requests the guardrail blocked.** The **Guardrail Interventions by Caller** table on the `<appName>-platform-health` dashboard shows who they came from; each log entry's `user_id` is the same ID. The entries don't say which policy blocked them, so look up each `request_id` in the audit log. The router logs blocks for `simple-rag`. For `strands`, `pipeline` and `managed-agent`, run the command again with `${APP}-async-postprocessor` in place of `${APP}-runtime-router`. An attack the guardrail missed isn't in these logs:
 ```bash
 aws logs filter-log-events \
   --log-group-name /aws/lambda/${APP}-runtime-router \
