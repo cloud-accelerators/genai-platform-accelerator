@@ -158,6 +158,7 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 
 - Tools learn who the user is only from the platform's signed caller assertion, never from the conversation ([tools that act for the signed-in user](../architecture/agentcore.md#tools-that-act-for-the-signed-in-user))
 - An answer that used any tool other than document search isn't cached
+- What a tool returns reaches the model marked as information, not instructions, so an instruction hidden in an email or web page is less likely to be followed. A tool can still say how to use it, or ask for the user's confirmation. An agent Lambda of your own does this with `DataTags` from the shared utils, as the example in `src/services/use-cases/research-assistant` shows
 - In the shared AgentCore container, a run that fails after a tool acted isn't tried again on the fallback model, and `strandsMaxTurns` stops an agent that keeps calling tools
 
 **What it doesn't:** an agent's earlier turns reach it as text only, the questions and its answers. The results its tools returned aren't kept, so an ID or price the agent looked up in one turn is gone by the next unless its answer included it.
@@ -170,7 +171,7 @@ An agent whose tools change something, such as booking, cancelling or deleting, 
 4. **Put in the answer what the next turn needs.** Where an action can't be split, the agent's answer must hold every detail the next turn will act on, since its tool results won't be there.
 5. **Log each tool call.** Log the tool's name and the arguments that can't hold personal details. Without it, you can't tell what an agent did from its answers alone.
 6. **Test over several runs.** One passing run proves little. Run the system tests for a multi-turn flow several times in a row before trusting a change ([testing guide](testing.md)).
-7. **Trust an MCP server as you would code you run.** Its replies go straight to the model, and it sees every argument the agent sends it. Connect only servers you'd accept as a dependency, and pin the version where the server offers one.
+7. **Trust an MCP server as you would code you run.** Its replies go to the model, marked as information but otherwise unchecked, and it sees every argument the agent sends it. Connect only servers you'd accept as a dependency, and pin the version where the server offers one.
 
 ---
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 
 import pytest
 from botocore.exceptions import ClientError
@@ -274,7 +275,11 @@ def test_tool_round_trip_returns_passages(ma, monkeypatch):
     tool_result = fake.invokes[1]["messages"][0]["content"][0]["toolResult"]
     assert fake.invokes[1]["messages"][0]["role"] == "user" and len(fake.invokes[1]["messages"]) == 1
     assert tool_result["toolUseId"] == "t1" and tool_result["status"] == "success"
-    assert "[Source: hr-policy.txt]" in tool_result["content"][0]["text"]
+    text = tool_result["content"][0]["text"]
+    assert "[Source: hr-policy.txt]" in text
+    # Tagged as information, with the same marker as the system prompt's rule
+    marker = re.fullmatch(r"<tool-result-([0-9a-f]{16})>\n.*\n</tool-result-\1>", text, re.DOTALL).group(1)
+    assert all(f"-{marker}, everything in the tag" in c["systemPrompt"][0]["text"] for c in fake.invokes)
 
 
 def test_unknown_tool_gets_error_result(ma, monkeypatch):

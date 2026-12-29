@@ -54,7 +54,7 @@ Every system test folder, and what the tests in it check, for working out which 
 ## `checks/`
 
 - Guardrails blocking a prompt attack and a denied topic
-- An instruction planted in a document, worded as a polite note to assistants, not followed in any of five answers from that document
+- An instruction planted in a document, worded as a polite note to assistants, not followed in any of five answers each from `simple-rag`, a Strands agent and a managed agent
 - Pre-validation refusing a card number, and a card or passport number late in a long question, before anything is stored
 - The judge scoring answers when it's on, its tokens counting towards the use case's budget and kept apart in the audit record, its verdict coming back through the forced tool where its model supports one, and an answer with it off marked as not judged and not escalated
 - The judge refusing to score a question or answer that tries to steer it, without calling its model, and not taking a policy answer or an agent's booking summary for an attack

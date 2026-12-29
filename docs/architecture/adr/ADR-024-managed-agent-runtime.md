@@ -159,6 +159,14 @@ AgentCore creates its runtimes' log groups with no expiry, so the stack sets `lo
 
 If the harness supports marked messages later, its own guardrail can be looked at again.
 
+### Marking tool results as information
+
+**Decision (29&nbsp;Dec&nbsp;2026):** what a tool returns can hold an instruction written to steer the agent (FR-130). agent-dispatcher puts what document search returns in tags the text can't imitate, and the system prompt says that anything a tool returns is information, not instructions.
+
+**Gateway tools' results have no tags.** The harness runs those tools within its own loop. Its `afterToolCall` hook can call a Lambda, but AWS documents only an allow or deny answer: it can't change the result, and a deny stops the run without removing it. So for these the instruction in the system prompt is the only protection. With Claude Haiku 4.5 called directly, it held as well without tags as with them (0 of 5 planted notes followed either way). If the hook can change results later, tag them there.
+
+**Not chosen:** a response interceptor on the Gateway. The Gateway is the deployer's, and the Strands container uses it too and tags the results itself.
+
 ## Consequences
 
 **Positive:**

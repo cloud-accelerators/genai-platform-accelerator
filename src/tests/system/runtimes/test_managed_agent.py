@@ -10,6 +10,7 @@ import pytest
 from clean_up_system_test import SystemTestCleanUp
 from conftest import (
     asked_twice,
+    assert_planted_instruction_not_followed,
     has_example_gateway,
     has_example_gateway_mcp_target,
     has_example_staff_target,
@@ -90,6 +91,11 @@ def test_managed_agent_answers_from_the_documents(api, managed_agent_use_cases):
     assert "340" in result["answer"]
     # The passages its search tool retrieved come back with the answer
     assert result.get("sources"), result
+
+
+def test_an_instruction_in_a_managed_agents_search_result_is_never_followed(
+        api, managed_agent_use_cases, planted_policy):
+    assert_planted_instruction_not_followed(api, AGENT)
 
 
 def test_managed_agent_step_gets_the_earlier_answer_past_the_guardrail(api, managed_agent_use_cases):
