@@ -10,7 +10,11 @@ Grounding modes (judgeGroundingMode):
 
 Prompt resolution order:
   1. judgePromptId in event → fetch from Bedrock Prompt Management
-  2. JUDGE_SYSTEM_PROMPT constant (hardcoded default)
+  2. JUDGE_GROUNDING_PROMPT or JUDGE_COHERENCE_PROMPT, by grounding mode
+
+Verdict format: the model is made to return its verdict through a tool with a
+JSON schema. One that doesn't support that replies with JSON as text, which the
+prompts also ask for. A verdict that can't be read scores 1; see read_verdict().
 
 Grounding (what the answer is checked against), see grounding_chunks():
   - by default, the chunks retrieval found for the answer (contextChunks)
@@ -22,7 +26,6 @@ Grounding (what the answer is checked against), see grounding_chunks():
     found) the judge falls back to contextChunks and records why.
 """
 
-import json
 import os
 import sys
 
@@ -207,16 +210,79 @@ Score informationMissing separately from the score: an honest "the documents don
 can still score 5."""
 
 
+# The verdict's fields, for the tool the model must answer with. Only type,
+# properties and required are used at the top level: Amazon Nova accepts no others.
+_SCORE = {"type": "integer", "description": "From 1 (worst) to 5 (best), using the rubric"}
+_VERDICT_FIELDS: dict[str, dict] = {
+    "reasoning": {"type": "string", "description": "One sentence"},
+    "unsupportedClaims": {"type": "array", "items": {"type": "string"},
+                          "description": "Exact claims from the answer that aren't in the sources"},
+    "informationMissing": {"type": "boolean",
+                           "description": "Whether the answer says that anything the question asked for is missing"},
+}
+
+
+def verdict_tool(score_fields: tuple[str, ...], custom_prompt: bool = False) -> dict:
+    """The tool a model returns its verdict with.
+
+    A custom judge prompt chooses between one score and two, and which optional
+    fields it returns, so for one only the reasoning is required.
+    """
+    if custom_prompt:
+        optional = "Only if the instructions ask for this field"
+        properties: dict[str, dict] = {
+            **{name: {"type": "integer", "description": optional}
+               for name in ("score", "supportScore", "relevanceScore")},
+            **_VERDICT_FIELDS,
+            "answersQuestion": {"type": "boolean", "description": optional},
+        }
+        required = ["reasoning"]
+    else:
+        properties = {name: _SCORE for name in score_fields} | _VERDICT_FIELDS
+        required = list(properties)
+    return {
+        "name": "record_verdict",
+        "description": "Records the JSON verdict the instructions ask for.",
+        "inputSchema": {"json": {"type": "object", "properties": properties, "required": required}},
+    }
+
+
 def verdict_score(verdict: dict) -> int:
     """The verdict's overall score: the lower of supportScore and relevanceScore.
 
     The grounded prompt scores the two separately. A custom judge prompt, or the
     coherence one, returns a single score, which is used as it is.
     """
-    parts = [verdict[k] for k in ("supportScore", "relevanceScore") if k in verdict]
-    if parts:
-        return min(int(p) for p in parts)
-    return int(verdict.get("score", 2))
+    if "supportScore" in verdict or "relevanceScore" in verdict:
+        # Both or neither: one alone would pass an answer nobody checked for the other
+        return min(int(verdict["supportScore"]), int(verdict["relevanceScore"]))
+    return int(verdict["score"])
+
+
+def read_verdict(result: dict) -> dict:
+    """The verdict in a model's reply, with its overall score.
+
+    It's the forced tool's input, or JSON in the text from a model that doesn't
+    support one. A verdict that can't be read, or has no score, scores 1 like any
+    other judge error, so every threshold that sends answers to review sends this one.
+    """
+    tool_input = result.get("toolInput")
+    try:
+        if tool_input is not None and result.get("stopReason") == "max_tokens":
+            raise ValueError("the verdict was cut off")
+        verdict = parse_model_json(result["content"]) if tool_input is None else tool_input
+        if not isinstance(verdict, dict):
+            raise TypeError("the verdict isn't a JSON object")
+        verdict = {**verdict, "score": verdict_score(verdict)}
+    except (KeyError, OverflowError, TypeError, ValueError) as exc:  # JSONDecodeError is a ValueError
+        logger.warning("judge_json_parse_error",
+                       extra=dict(reason=repr(exc)[:200], raw=str(tool_input or result["content"])[:200]))
+        return {"score": 1, "reasoning": "Judge response could not be parsed.", "unsupportedClaims": []}
+
+    claims = verdict.get("unsupportedClaims")
+    if not isinstance(claims, list):
+        verdict["unsupportedClaims"] = [str(claims)] if claims else []
+    return verdict
 
 
 @tracer.capture_method
@@ -262,13 +328,11 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
 
     # Resolve judge prompt: Bedrock Prompt Management > mode-specific default
     default_prompt = JUDGE_GROUNDING_PROMPT if grounded else JUDGE_COHERENCE_PROMPT
-    if judge_prompt_id:
-        system_prompt = resolve_prompt(
-            judge_prompt_id, judge_prompt_version,
-            variables={"useCaseId": use_case_id, "groundingMode": grounding_mode},
-        ) or default_prompt
-    else:
-        system_prompt = default_prompt
+    custom_prompt = resolve_prompt(
+        judge_prompt_id, judge_prompt_version,
+        variables={"useCaseId": use_case_id, "groundingMode": grounding_mode},
+    ) if judge_prompt_id else None
+    system_prompt = custom_prompt or default_prompt
 
     # The documents, question and answer can hold text anyone wrote, so each goes
     # in tags it can't imitate, and the rule follows any system prompt, custom ones too
@@ -285,20 +349,14 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
         system_prompt=f"{system_prompt}\n\n{tags.rule}",
         max_tokens=512,
         temperature=0.0,
+        forced_tool=verdict_tool(("supportScore", "relevanceScore") if grounded else ("score",),
+                                 custom_prompt=bool(custom_prompt)),
     )
 
     usage.update({key: int(result["usage"].get(key) or 0) for key in ("inputTokens", "outputTokens")})
 
-    try:
-        verdict = parse_model_json(result["content"])
-    except json.JSONDecodeError:
-        logger.warning("judge_json_parse_error",
-                       extra=dict(raw=result["content"][:200]))
-        verdict = {"score": 2, "reasoning": "Judge response could not be parsed.",
-                   "unsupportedClaims": []}
-
-    score = verdict_score(verdict)
-    verdict["score"] = score
+    verdict = read_verdict(result)
+    score = verdict["score"]
     verdict["passesThreshold"] = score >= CONFIDENCE_THRESHOLD
     # An answer saying any of what was asked isn't in the documents isn't cached,
     # so a document uploaded later is used straight away. A custom judge prompt
@@ -310,7 +368,8 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
     logger.info("judge_verdict",
                 extra=dict(score=score,
                            passes_threshold=verdict["passesThreshold"],
-                           unsupported_claims=len(verdict.get("unsupportedClaims", [])),
+                           unsupported_claims=len(verdict["unsupportedClaims"]),
+                           verdict_format="text" if result.get("toolInput") is None else "tool",
                            answers_question=verdict["answersQuestion"],
                            grounding_mode=grounding_mode,
                            judge_prompt_id=judge_prompt_id or "default"))

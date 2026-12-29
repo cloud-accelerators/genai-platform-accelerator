@@ -78,7 +78,7 @@ def test_unparseable_json_returns_low_score(monkeypatch):
                                       "usage": {"inputTokens": 10, "outputTokens": 5},
                                       "stopReason": "end_turn"})
     result = handler.judge_response("q", "a", _CHUNKS)
-    assert result["score"] == 2
+    assert result["score"] == 1
     assert result["passesThreshold"] is False
 
 def test_handler_error_returns_score_1(monkeypatch):
@@ -272,3 +272,75 @@ def test_no_model_call_means_no_tokens(monkeypatch):
     monkeypatch.setattr("utils.get_model_failure_count", lambda model: 0)
     result = handler.handler({"query": "q", "answer": "a", "contextChunks": []}, _ctx())
     assert (result["score"], result["inputTokens"], result["outputTokens"]) == (1, 0, 0)
+
+
+# ── The verdict's format ──────────────────────────────────────────────────────
+
+def _tool_verdict(stop_reason: str = "tool_use", **fields) -> dict:
+    return {"content": "", "toolInput": fields,
+            "usage": {"inputTokens": 1, "outputTokens": 1}, "stopReason": stop_reason}
+
+
+def _judge(monkeypatch, reply: dict, **kwargs) -> tuple[dict, dict]:
+    """The verdict on a reply, and the tool the model was made to answer with."""
+    import handler
+    calls = []
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: calls.append(kw) or reply)
+    return handler.judge_response("q", "a", _CHUNKS, **kwargs), calls[0]["forced_tool"]
+
+
+def test_a_verdict_from_the_tool_is_used(monkeypatch):
+    result, _ = _judge(monkeypatch, _tool_verdict(
+        supportScore=5, relevanceScore=4, reasoning="r", unsupportedClaims=["c"], informationMissing=True))
+    assert (result["score"], result["unsupportedClaims"], result["answersQuestion"]) == (4, ["c"], False)
+
+
+def test_each_modes_tool_requires_its_own_scores(monkeypatch):
+    reply = _tool_verdict(score=5)
+    _, grounded = _judge(monkeypatch, reply)
+    _, coherence = _judge(monkeypatch, reply, grounding_mode="coherence")
+    rest = ["reasoning", "unsupportedClaims", "informationMissing"]
+    assert grounded["inputSchema"]["json"]["required"] == ["supportScore", "relevanceScore", *rest]
+    assert coherence["inputSchema"]["json"]["required"] == ["score", *rest]
+
+
+def test_the_tools_schema_uses_only_top_level_fields_nova_accepts(monkeypatch):
+    _, tool = _judge(monkeypatch, _tool_verdict(score=5))
+    assert set(tool["inputSchema"]["json"]) == {"type", "properties", "required"}
+
+
+def test_a_custom_prompts_tool_leaves_its_choice_of_fields_open(monkeypatch):
+    monkeypatch.setattr("handler.resolve_prompt", lambda *a, **kw: "Custom judge prompt.")
+    result, tool = _judge(monkeypatch, _tool_verdict(score=4, reasoning="r", answersQuestion=False),
+                          judge_prompt_id="prompt-1")
+    schema = tool["inputSchema"]["json"]
+    assert schema["required"] == ["reasoning"]
+    assert {"score", "supportScore", "relevanceScore", "answersQuestion"} <= set(schema["properties"])
+    assert (result["score"], result["answersQuestion"]) == (4, False)
+
+
+def test_a_custom_prompt_that_cant_be_read_gets_the_default_prompts_tool(monkeypatch):
+    monkeypatch.setattr("handler.resolve_prompt", lambda *a, **kw: None)
+    _, tool = _judge(monkeypatch, _tool_verdict(score=4), judge_prompt_id="prompt-1")
+    assert "supportScore" in tool["inputSchema"]["json"]["required"]
+
+
+def test_a_verdict_that_cant_be_trusted_scores_1(monkeypatch):
+    for reply in (
+        _tool_verdict(),                                                      # score left out
+        _tool_verdict(supportScore=5, reasoning="r"),                         # relevance never scored
+        _tool_verdict("max_tokens", supportScore=5, relevanceScore=5),        # cut off
+        _tool_verdict(supportScore="high", relevanceScore=5),
+        _tool_verdict(supportScore=None, relevanceScore=5),
+        {**_verdict(), "content": "[]"},
+        {**_verdict(), "content": '{"score": null}'},
+        {**_verdict(), "content": ""},
+    ):
+        result, _ = _judge(monkeypatch, reply)
+        assert (result["score"], result["passesThreshold"]) == (1, False), reply
+
+
+def test_unsupported_claims_are_always_a_list(monkeypatch):
+    for claims, expected in ((None, []), ("one claim", ["one claim"]), (["a"], ["a"])):
+        result, _ = _judge(monkeypatch, _tool_verdict(supportScore=4, relevanceScore=4, unsupportedClaims=claims))
+        assert (result["score"], result["unsupportedClaims"]) == (4, expected)

@@ -146,7 +146,7 @@ curl -X PUT "${API}/registry/my-use-case" \
 
 The variables `{{useCaseId}}` and `{{groundingMode}}` (`grounded` or `coherence`) are available in judge prompts for context.
 
-A custom judge prompt must return the same JSON as the default ones: `reasoning`, `unsupportedClaims`, `informationMissing`, and either one `score` or, like the `grounded` prompt, a `supportScore` and a `relevanceScore`, of which the lower is used. `informationMissing` is `true` when the answer says any of what was asked isn't in the documents, such as "the policy doesn't mention bereavement leave"; those answers aren't cached. A prompt can return `answersQuestion` (its opposite) instead; one that returns neither has every answer that passes treated as cacheable.
+A custom judge prompt must return the same JSON as the default ones: `reasoning`, `unsupportedClaims`, `informationMissing`, and either one `score` or, like the `grounded` prompt, a `supportScore` and a `relevanceScore`, of which the lower is used. `informationMissing` is `true` when the answer says any of what was asked isn't in the documents, such as "the policy doesn't mention bereavement leave"; those answers aren't cached. The judge is made to return these fields through a tool with a JSON schema, where its model supports that; from any other model, the JSON is read from its reply, so the prompt must still ask for it. A verdict that can't be read, or has no score, scores 1. A prompt can return `answersQuestion` (its opposite) instead; one that returns neither has every answer that passes treated as cacheable.
 
 ---
 

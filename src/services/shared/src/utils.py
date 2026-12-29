@@ -41,6 +41,7 @@ import weakref
 from collections.abc import Generator
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import unquote, urljoin
@@ -901,6 +902,36 @@ def _call_fallback(call: Any, kwargs: dict, fallback: str) -> Any:
         raise
 
 
+# Models that refused a call for forcing a tool, so later calls in this container
+# leave it out. Learned from the refusal, not listed: support changes with each
+# model, and some newer ones refuse what older ones accept.
+_NO_FORCED_TOOL: set[str] = set()
+
+
+def _converse(client: Any, **kwargs: Any) -> Any:
+    """Call Converse, without the forced tool if the model doesn't support one.
+
+    Bedrock refuses such a call with a ValidationException, as it does any other
+    bad request, so a model is only remembered when the call works without the tool.
+    """
+    if "toolConfig" not in kwargs:
+        return client.converse(**kwargs)
+    model = kwargs["modelId"]
+    without_tool = {k: v for k, v in kwargs.items() if k != "toolConfig"}
+    if model in _NO_FORCED_TOOL:
+        return client.converse(**without_tool)
+    try:
+        return client.converse(**kwargs)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ValidationException":
+            raise
+        refusal = exc.response["Error"].get("Message", "")
+    response = client.converse(**without_tool)
+    _NO_FORCED_TOOL.add(model)
+    logger.info("forced_tool_unsupported", extra=dict(model=model, refusal=refusal))
+    return response
+
+
 # ── Bedrock: synchronous invoke ───────────────────────────────────────────────
 @tracer.capture_method
 def invoke_model(
@@ -911,6 +942,7 @@ def invoke_model(
     temperature: float = 0.0,
     guardrail_id: str | None = None,
     fallback_model_id: str | None = None,
+    forced_tool: dict | None = None,
 ) -> dict:
     """Invoke a Bedrock model via the Converse API. Returns content + usage + modelUsed.
 
@@ -919,6 +951,11 @@ def invoke_model(
     fallback_model_id (if provided) or the FALLBACK_MODEL_ID env var.  Callers that
     hold a per-use-case fallback should pass it explicitly; the env var is the
     platform-level default.
+
+    forced_tool is a Converse toolSpec the model must answer with, for a reply in
+    a fixed format. Its input is returned as toolInput, which is None when the
+    model doesn't support forced tools and replied with text instead: the prompt
+    must ask for the same format, and the caller must be able to read it from content.
     """
     client = get_bedrock_client()
     kwargs: dict[str, Any] = {
@@ -937,10 +974,13 @@ def invoke_model(
             "guardrailVersion": "DRAFT",
             "trace": "enabled",
         }
+    if forced_tool:
+        kwargs["toolConfig"] = {"tools": [{"toolSpec": forced_tool}],
+                                "toolChoice": {"tool": {"name": forced_tool["name"]}}}
 
     effective_model = model_id
     try:
-        response = client.converse(**kwargs)
+        response = _converse(client, **kwargs)
     except ClientError as exc:
         fallback = fallback_model_id or os.environ.get("FALLBACK_MODEL_ID", "")
         if _is_model_failover_error(exc) and fallback and fallback != model_id:
@@ -953,7 +993,7 @@ def invoke_model(
             _time.sleep(random.uniform(0, _FAILOVER_JITTER_SECS))
             effective_model = fallback
             kwargs["modelId"] = fallback
-            response = _call_fallback(client.converse, kwargs, fallback)
+            response = _call_fallback(partial(_converse, client), kwargs, fallback)
         else:
             raise
 
@@ -971,8 +1011,16 @@ def invoke_model(
         model_id=invoked_model_id, input_tokens=input_tokens,
         output_tokens=output_tokens, stop_reason=response["stopReason"],
     ))
+    blocks = response["output"]["message"]["content"]
+    tool_input = None
+    if forced_tool:
+        tool_input = next((b["toolUse"]["input"] for b in blocks if "toolUse" in b), None)
+        content = next((b["text"] for b in blocks if "text" in b), "")
+    else:
+        content = blocks[0]["text"]
     return {
-        "content":    response["output"]["message"]["content"][0]["text"],
+        "content":    content,
+        "toolInput":  tool_input,
         "usage":      response["usage"],
         "stopReason": response["stopReason"],
         "modelUsed":  invoked_model_id,
