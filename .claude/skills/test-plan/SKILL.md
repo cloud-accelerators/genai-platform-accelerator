@@ -65,6 +65,7 @@ Pick the narrowest set that covers the change: a file or a few files, a folder, 
 | `serviceNetwork`, `agentcoreInVpc`, `networkMode`, the WAF, VPC endpoints | `network/` (run it on its own, and after a teardown) |
 | The UseCases or ExampleTools stack, `src/services/use-cases/`, the example Gateway or MCP server | `use_cases/`, and `runtimes/test_gateway.py`, `runtimes/test_mcp_server.py` |
 | `use-case-deletion` | `use_cases/test_deletion.py` |
+| `use-case-history` | `api/test_use_case_history.py`, `use_cases/test_deletion.py` |
 | `src/tests/conftest.py` | A full run: every test uses it |
 | A system test file | That file |
 | Something every request passes through (`invoke_model`, auth, `sharedEnv`, the API) | A full run |

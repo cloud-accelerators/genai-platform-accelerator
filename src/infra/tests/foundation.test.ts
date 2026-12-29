@@ -154,8 +154,25 @@ describe('AcceleratorFoundationStack', () => {
       });
     });
 
-    it('creates eight DynamoDB tables', () => {
-      template.resourceCountIs('AWS::DynamoDB::Table', 8);
+    it('creates nine DynamoDB tables', () => {
+      template.resourceCountIs('AWS::DynamoDB::Table', 9);
+    });
+
+    it('streams every change to the registry, with the use case before and after', () => {
+      template.hasResourceProperties('AWS::DynamoDB::Table', {
+        TableName: 'accelerator-use-case-registry',
+        StreamSpecification: { StreamViewType: 'NEW_AND_OLD_IMAGES' },
+      });
+    });
+
+    it('keeps the use case history for good, with point-in-time recovery', () => {
+      const [table] = Object.values(template.findResources('AWS::DynamoDB::Table', {
+        Properties: { TableName: 'accelerator-use-case-history' } }));
+      expect(table.DeletionPolicy).toBe('Retain');
+      expect(table.Properties.TimeToLiveSpecification).toBeUndefined();
+      expect(table.Properties.PointInTimeRecoverySpecification).toEqual({ PointInTimeRecoveryEnabled: true });
+      expect(table.Properties.KeySchema).toEqual([
+        { AttributeName: 'useCaseId', KeyType: 'HASH' }, { AttributeName: 'changeId', KeyType: 'RANGE' }]);
     });
   });
 

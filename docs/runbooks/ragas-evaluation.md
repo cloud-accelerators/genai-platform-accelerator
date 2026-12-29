@@ -148,7 +148,7 @@ aws s3 cp s3://${APP}-knowledge-${ACCOUNT}-${REGION}/eval/my-use-case/golden-dat
 
 ### Then: did a model or prompt change?
 
-Check for changes on that date to the use case's `modelId`, `systemPrompt`, `promptId`/`promptVersion` or `guardrailId`, to `bedrockModelId`, `judgeModelId` or `embeddingModelId`, or the AppConfig models; calls failing over (the `ModelFailover` metric, and `model_circuit_open` in the logs; see [Circuit Breaker and Failover](circuit-breaker-failover.md)); or a Bedrock model lifecycle change ([Bedrock model access](bedrock-model-access.md)). The result's `model` and `judgeModel` show which were used.
+List the use case's changes with `GET /registry/{useCaseId}/changes`, and look for one around that date to its `modelId`, `systemPrompt`, `promptId`/`promptVersion`, `guardrailId` or retrieval settings. Then check for changes to `bedrockModelId`, `judgeModelId` or `embeddingModelId`, or the AppConfig models; calls failing over (the `ModelFailover` metric, and `model_circuit_open` in the logs; see [Circuit Breaker and Failover](circuit-breaker-failover.md)); or a Bedrock model lifecycle change ([Bedrock model access](bedrock-model-access.md)). The result's `model` and `judgeModel` show which were used.
 
 | Score that dropped | Most likely cause | What to do |
 |---|---|---|
@@ -220,4 +220,4 @@ Metrics:    Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall,
             ScoreDrop, FailedQuestionRatio
 ```
 
-Set the period to 1 day and view as a line graph to see trends over time. A sudden drop on a specific date usually correlates with a document, prompt, model or dataset change; check when the use case was last changed and by whom (its `updatedAt` and `updatedBy`), the ingestion table and config for that date.
+Set the period to 1 day and view as a line graph to see trends over time. A sudden drop on a specific date usually correlates with a document, prompt, model or dataset change; check the use case's changes (`GET /registry/{useCaseId}/changes`), the ingestion table and config for that date.

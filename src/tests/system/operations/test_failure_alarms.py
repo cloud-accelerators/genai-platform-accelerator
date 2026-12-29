@@ -29,7 +29,7 @@ PLATFORM_ALARMS = {
     "cache-entries-skipped":       "CacheEntriesSkipped",
     "guardrail-interventions-high": "GuardrailIntervened",
 }
-DLQS = ["ingestion-dlq", "feedback-dlq"]
+DLQS = ["ingestion-dlq", "feedback-dlq", "use-case-history-dlq"]
 # CloudWatch evaluates every minute; a put datapoint shows within a couple
 PLATFORM_WAIT_SECONDS = 5 * 60
 # SQS can take up to 15 minutes to publish a queue's metrics again once a message

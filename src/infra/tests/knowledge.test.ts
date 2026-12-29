@@ -54,6 +54,9 @@ function build(withOpenSearch = true, configOverrides: Partial<AcceleratorConfig
     cacheTable: dynamodb.Table.fromTableName(
       helperStack, 'CacheTable', 'accelerator-semantic-cache',
     ) as unknown as dynamodb.Table,
+    useCaseHistoryTable: dynamodb.Table.fromTableName(
+      helperStack, 'HistoryTable', 'accelerator-use-case-history',
+    ) as unknown as dynamodb.Table,
     useCaseRegistryTable: dynamodb.Table.fromTableName(
       helperStack, 'RegistryTable', 'accelerator-use-case-registry',
     ) as unknown as dynamodb.Table,

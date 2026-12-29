@@ -104,3 +104,14 @@ def test_a_lambda_that_fails_lists_none(capsys):
     c.lambda_.invoke.return_value = lambda_reply({"errorMessage": "boom"}, error=True)
     assert c.find_opensearch_indexes([{"useCaseId": "system-test"}]) == []
     assert "boom" in capsys.readouterr().out
+
+
+# ── Recorded changes ──────────────────────────────────────────────────────────
+
+def test_finds_only_the_test_use_cases_changes():
+    c = index_clean_up({}, others=[])
+    c.history = MagicMock()
+    c.history.scan.return_value = {"Items": [{"useCaseId": "system-test", "changeId": "2026-12-29#1"}]}
+    assert c.find_history() == [{"useCaseId": "system-test", "changeId": "2026-12-29#1"}]
+    condition = c.history.scan.call_args.kwargs["FilterExpression"].get_expression()
+    assert condition["values"][1] == ["system-test", "system-test-move"]

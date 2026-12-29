@@ -63,8 +63,12 @@ function buildStack(configOverrides: Partial<AcceleratorConfig> = {},
     hitlTable: dynamodb.Table.fromTableName(
       foundationHelper, 'HitlTable', 'accelerator-hitl-queue',
     ) as unknown as dynamodb.Table,
-    useCaseRegistryTable: dynamodb.Table.fromTableName(
-      foundationHelper, 'RegistryTable', 'accelerator-use-case-registry',
+    useCaseRegistryTable: dynamodb.Table.fromTableAttributes(foundationHelper, 'RegistryTable', {
+      tableName: 'accelerator-use-case-registry',
+      tableStreamArn: `arn:aws:dynamodb:${REGION}:${ACCOUNT}:table/accelerator-use-case-registry/stream/2026-12-29T00:00:00.000`,
+    }) as unknown as dynamodb.Table,
+    useCaseHistoryTable: dynamodb.Table.fromTableName(
+      foundationHelper, 'HistoryTable', 'accelerator-use-case-history',
     ) as unknown as dynamodb.Table,
     conversationTable: dynamodb.Table.fromTableName(
       foundationHelper, 'ConvTable', 'accelerator-conversations',
@@ -325,6 +329,27 @@ describe('AcceleratorOrchestrationStack', () => {
         'documents/*', 'eval/*', 'bedrock-eval-input/*', 'bedrock-eval-results/*'] } });
     });
 
+    test('the use case history Lambda records the registry stream, and can add to the history but not change it', () => {
+      const [fnId] = Object.keys(template.findResources('AWS::Lambda::Function', {
+        Properties: { FunctionName: 'accelerator-use-case-history' } }));
+      const [dlqId] = Object.keys(template.findResources('AWS::SQS::Queue', {
+        Properties: { QueueName: 'accelerator-use-case-history-dlq' } }));
+      template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+        FunctionName: { Ref: fnId },
+        EventSourceArn: Match.stringLikeRegexp('table/accelerator-use-case-registry/stream/'),
+        StartingPosition: 'TRIM_HORIZON',
+        FunctionResponseTypes: ['ReportBatchItemFailures'],
+        BisectBatchOnFunctionError: true,
+        MaximumRetryAttempts: 10,
+        DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [dlqId, 'Arn'] } } },
+      });
+      const history = statementsFor('accelerator-use-case-history')
+        .filter(s => JSON.stringify(s).includes('table/accelerator-use-case-history'))
+        .flatMap(s => ([] as string[]).concat(s.Action));
+      expect(history.sort()).toEqual(['dynamodb:PutItem', 'dynamodb:Query']);
+      expect(actions('accelerator-use-case-history')).not.toContain('dynamodb:DeleteItem');
+    });
+
     test('only the use case deletion and knowledge index Lambdas can delete a whole index', () => {
       // Deleting a use case, and moving one to another index, delete an index no other use case uses
       const withDeleteIndex = Object.values(template.findResources('AWS::IAM::Policy'))
@@ -390,8 +415,8 @@ describe('AcceleratorOrchestrationStack', () => {
       template.hasResourceProperties('AWS::ApiGateway::Authorizer', { Type: 'COGNITO_USER_POOLS' });
     });
 
-    it('registers all 25 routes', () => {
-      expect(routes()).toHaveLength(25);
+    it('registers all 26 routes', () => {
+      expect(routes()).toHaveLength(26);
     });
 
     it('manages documents and reviewed answers through the documents Lambda, under a use case', () => {
@@ -415,6 +440,15 @@ describe('AcceleratorOrchestrationStack', () => {
         .map(m => `${m.Properties.HttpMethod} ${paths[m.Properties.ResourceId.Ref]}`)
         .sort();
       expect(deletionMethods).toEqual(['GET deletion', 'POST deletion']);
+    });
+
+    it("lists a use case's changes through the use case history Lambda", () => {
+      const paths = Object.fromEntries(Object.entries(template.findResources('AWS::ApiGateway::Resource'))
+        .map(([id, r]) => [id, r.Properties.PathPart]));
+      const historyMethods = routes()
+        .filter(m => JSON.stringify(m.Properties.Integration).includes('UseCaseHistoryFn'))
+        .map(m => `${m.Properties.HttpMethod} ${paths[m.Properties.ResourceId.Ref]}`);
+      expect(historyMethods).toEqual(['GET changes']);
     });
 
     it('lists, reads and erases sessions through the sessions Lambda', () => {

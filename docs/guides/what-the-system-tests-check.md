@@ -17,6 +17,7 @@ Every system test folder, and what the tests in it check, for working out which 
 - Two identical requests with the same idempotency key sent together being processed once, sync and async, a later retry getting the first response, and the key refused for a different question
 - Questions and system prompts over 8 KB getting through the WAF
 - The registry refusing to share an index with a use case that other groups may ask
+- Every change to a use case being kept, with who made it and its settings before and after, including one written straight to the registry table, and only administrators seeing them
 - Administrator and reviewer roles: only administrators changing use cases or seeing their full settings, and only reviewers seeing reviews
 
 ## `runtimes/`
@@ -113,7 +114,7 @@ Run it on its own after changing `serviceNetwork`, `agentcoreInVpc`, `networkMod
   - the guardrail allowing a reply to a booking summary it would block as user input, and blocking an attack in the newest message or an earlier one (sent straight to agent-dispatcher, with no booking tools)
   - setting the user's own name
   - adding a traveller by name and deleting the user's details once they confirm
-- A deregistered use case deleted for good, with its documents, golden dataset, index and conversation gone and the record of its deletion kept
+- A deregistered use case deleted for good, with its documents, golden dataset, index and conversation gone and the record of its deletion and the history of its changes kept
 - The pipeline chains, including a repeated question in one conversation
 - The nightly evaluation asking `hr-assistant` its golden questions, scoring every metric and publishing the scores its alarms watch, and the nightly run starting it
 

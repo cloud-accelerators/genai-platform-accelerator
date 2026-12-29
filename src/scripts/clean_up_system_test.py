@@ -20,6 +20,7 @@ cases named with --use-case instead, it deletes:
   - ingestion status records
   - cached answers stored for the use cases
   - the use cases' registry records (the API's DELETE only marks them inactive)
+    and the history of their changes
 
 then, if it deleted any documents and the deployment has a Knowledge Base,
 starts a sync so their chunks leave it. It needs no sign-in token or shell variables, so
@@ -27,7 +28,9 @@ it works however the use cases were created.
 
 It doesn't touch the test user, cached answers
 stored before entries recorded their use case (they expire within 24 hours), memories
-AgentCore is still extracting in the minutes after a run, or logs and traces. The system tests run it when they finish; run it by hand after --keep
+AgentCore is still extracting in the minutes after a run, the history entry that
+deleting each registry record adds a moment later (the next run deletes those),
+or logs and traces. The system tests run it when they finish; run it by hand after --keep
 or an interrupted run. See "Test data and clean-up" in docs/guides/testing.md.
 
 Usage:
@@ -88,6 +91,7 @@ class SystemTestCleanUp:
         session = boto3.Session(region_name=region)
         dynamodb = session.resource("dynamodb")
         self.registry      = dynamodb.Table(self.names.table("use-case-registry"))
+        self.history       = dynamodb.Table(self.names.table("use-case-history"))
         self.ingestion     = dynamodb.Table(self.names.table("ingestion"))
         self.reviews       = dynamodb.Table(self.names.table("hitl-queue"))
         self.metrics       = dynamodb.Table(self.names.table("metrics"))
@@ -122,6 +126,11 @@ class SystemTestCleanUp:
             condition = condition | Attr("useCaseId").begins_with(f"deletion#{uc}#")
         found += scan_all(self.registry, FilterExpression=condition)
         return found
+
+    def find_history(self) -> list[dict]:
+        """Keys of the recorded changes to the use cases, kept for good in a real deployment."""
+        return scan_all(self.history, FilterExpression=Attr("useCaseId").is_in(self.use_cases),
+                        ProjectionExpression="useCaseId, changeId")
 
     def find_documents(self) -> list[str]:
         """Keys under the use cases' documents/ prefixes, including metadata files."""
@@ -333,6 +342,7 @@ class SystemTestCleanUp:
     def run(self) -> None:
         """List what's left, then delete it unless this is a dry run."""
         registry    = self.find_registry_records()
+        history     = self.find_history()
         documents   = self.find_documents()
         indexes     = self.find_vector_indexes(registry)
         os_indexes  = self.find_opensearch_indexes(registry)
@@ -363,6 +373,7 @@ class SystemTestCleanUp:
         print(f"  ingestion records:    {len(ingestion)}")
         print(f"  cached answers:       {len(cached)}")
         print(f"  registry records:     {', '.join(r['useCaseId'] for r in registry) or 'none'}")
+        print(f"  recorded changes:     {len(history)}")
 
         if self.dry_run:
             print("\nDry run: nothing deleted. Run again with --delete to delete all of the above.")
@@ -408,6 +419,9 @@ class SystemTestCleanUp:
         with self.cache.batch_writer() as batch:
             for key in cached:
                 batch.delete_item(Key={"cacheKey": key})
+        with self.history.batch_writer() as batch:
+            for change in history:
+                batch.delete_item(Key={"useCaseId": change["useCaseId"], "changeId": change["changeId"]})
         for record in registry:
             self.registry.delete_item(Key={"useCaseId": record["useCaseId"]})
         # Only now: the Lambda refuses to delete an index a registered use case uses

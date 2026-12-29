@@ -65,7 +65,7 @@ src/
 
 src/infra/config/env.example.json  Infrastructure config — copy to env.<env>.json to deploy; use cases are NOT defined here
 docs/requirements.md               Requirements spec (FR-n / NFR-n IDs); open work and its order are GitHub issues + the Roadmap project
-docs/architecture/adr/             ADRs 001–029
+docs/architecture/adr/             ADRs 001–030
 docs/architecture/                 Architecture overview, request and data flows, platform rules, draw.io diagrams
 ```
 
@@ -224,6 +224,7 @@ Key values:
 | `<appName>-ingestion` | Document ingestion status | `documentId` |
 | `<appName>-metrics` | Audit log per request (90-day expiry) | `pk=REQUEST#{id}`, `sk=timestamp` |
 | `<appName>-semantic-cache` | Embedding vectors + validated answers | `cacheKey` (hash of namespace:query); `byNamespace` index (use case, then expiry) with only what a lookup compares |
+| `<appName>-use-case-history` | Every change to a use case's settings, with the settings before and after, written from the registry table's stream; kept for good (ADR-030) | `useCaseId` + `changeId` |
 | `<appName>-use-case-registry` | Registered use cases + runtime config; also a deletion record per use case deleted for good (`deletion#{useCaseId}#{startedAt}`) | `useCaseId` |
 | `<appName>-ws-connections` | Active WebSocket connections for async result push (TTL 24h) | `connectionId` |
 
