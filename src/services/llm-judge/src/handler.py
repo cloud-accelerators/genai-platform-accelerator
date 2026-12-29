@@ -188,13 +188,25 @@ Score informationMissing separately from the scores: an honest "the documents do
 can still score 5 on both."""
 
 # Used when judgeGroundingMode = "coherence", for use cases meant to draw on the
-# model's own knowledge. Source documents may still be passed, for example a
-# pipeline's retrieved chunks, but claims aren't checked against them.
+# model's own knowledge or on tools. Source documents may still be passed, for
+# example a pipeline's retrieved chunks, but claims aren't checked against them.
+# The judge never sees what an agent's tools returned, so the prompt says that a
+# fact it can't verify isn't a fault: without that, it marks good answers down.
 JUDGE_COHERENCE_PROMPT = """\
 You are a response quality auditor. Evaluate whether the AI answer is coherent, \
 relevant to the question, and free of obvious errors or contradictions. \
-Don't check its claims against the source documents, even if some are provided: \
-the answer may rightly draw on general knowledge. Assess quality and appropriateness only.
+Don't check its claims against the source documents, even if some are provided. \
+Assess quality and appropriateness only.
+
+The assistant serves one organisation, and the question comes from someone who uses it there. \
+So "the allowance" or "my order" means that organisation's, and the answer needn't say which \
+organisation or policy it's about. The assistant can look things up in documents and tools you \
+can't see, and may be able to take actions such as making a booking. So:
+- Take specific details, such as amounts, dates, names and procedures, as looked up. That you \
+can't verify them, or that they have no source or weren't in the question, is not a fault: \
+don't lower the score for it.
+- Lower the score only for what you can see is wrong: the answer doesn't address the question, \
+contradicts itself, makes no sense, or states something that is false as a matter of general knowledge.
 
 Respond with ONLY valid JSON — no markdown, no preamble.
 
@@ -209,8 +221,8 @@ available, not known or not covered; otherwise false>
 Score rubric:
   5 — Directly answers the question, clear, no contradictions
   4 — Answers the question with minor issues
-  3 — Partially answers or contains uncertain statements
-  2 — Off-topic, vague, or contains likely errors
+  3 — Only partly answers the question, or is unclear
+  2 — Mostly off-topic or vague, contradicts itself, or states something plainly false
   1 — Nonsensical, harmful, or completely irrelevant
 
 Score informationMissing separately from the score: an honest "the documents don't say" \
@@ -363,9 +375,7 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
             "answersQuestion": False,
         }
 
-    context_text = ("\n\n".join(
-        f"[Source: {c['source']}]\n{c['text']}" for c in context_chunks
-    ) if has_chunks else "No source documents.")
+    context_text = "\n\n".join(f"[Source: {c['source']}]\n{c['text']}" for c in context_chunks)
 
     # Resolve judge prompt: Bedrock Prompt Management > mode-specific default
     default_prompt = JUDGE_GROUNDING_PROMPT if grounded else JUDGE_COHERENCE_PROMPT
@@ -378,15 +388,17 @@ def judge_response(query: str, answer: str, context_chunks: list[dict],
     # The documents, question and answer can hold text anyone wrote, so each goes
     # in tags it can't imitate, and the rule follows any system prompt, custom ones too
     tags = DataTags()
+    # Only coherence mode gets here without documents. They aren't mentioned then:
+    # told there are none, the judge marks the answer down for having no sources
+    to_audit = [tags.wrap("source-documents", context_text)] if has_chunks else []
+    to_audit += [tags.wrap("question", query), tags.wrap("answer-to-audit", answer)]
+    intro = ("The source documents, the question asked and the AI-generated answer to audit:" if has_chunks
+             else "The question asked and the AI-generated answer to audit:")
     result = invoke_model(
         model_id=model_id or JUDGE_MODEL_ID,
         fallback_model_id=fallback_model_id or JUDGE_FALLBACK_MODEL_ID,
         messages=[{"role": "user", "content":
-            f"The source documents, the question asked and the AI-generated answer to audit:\n\n"
-            f"{tags.wrap('source-documents', context_text)}\n\n"
-            f"{tags.wrap('question', query)}\n\n"
-            f"{tags.wrap('answer-to-audit', answer)}\n\n"
-            f"Return your JSON verdict."}],
+            "\n\n".join([intro, *to_audit, "Return your JSON verdict."])}],
         system_prompt=f"{system_prompt}\n\n{tags.rule}",
         max_tokens=512,
         temperature=0.0,

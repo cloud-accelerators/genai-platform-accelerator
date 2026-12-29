@@ -229,6 +229,33 @@ def test_coherence_with_no_chunks_calls_the_model(monkeypatch):
     assert handler.judge_response("q", "a", [], grounding_mode="coherence")["score"] == 4
 
 
+def _sent(monkeypatch, chunks):
+    """What the judge's model is sent for an answer judged in coherence mode."""
+    import handler
+    calls = []
+    monkeypatch.setattr("handler.invoke_model", lambda **kw: calls.append(kw) or _scores(score=5))
+    handler.judge_response("How much leave?", "25 days", chunks, grounding_mode="coherence")
+    return calls[0]["messages"][0]["content"]
+
+
+def test_coherence_with_no_chunks_doesnt_mention_documents(monkeypatch):
+    """Told there are no documents, the judge marks a good answer down for having no sources."""
+    content = _sent(monkeypatch, [])
+    assert "source" not in content.lower() and "document" not in content.lower()
+    assert "How much leave?" in content and "25 days" in content
+
+
+def test_coherence_with_chunks_still_sends_them(monkeypatch):
+    content = _sent(monkeypatch, _CHUNKS)
+    assert "<source-documents-" in content and _CHUNKS[0]["text"] in content
+
+
+def test_coherence_prompt_says_an_unverifiable_fact_isnt_a_fault():
+    import handler
+    assert "can't verify them" in handler.JUDGE_COHERENCE_PROMPT
+    assert "is not a fault" in handler.JUDGE_COHERENCE_PROMPT
+
+
 def test_an_unknown_mode_is_judged_as_grounded(monkeypatch):
     # An old record still saying "rag" mustn't be judged more leniently
     import handler

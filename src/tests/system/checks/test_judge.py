@@ -7,7 +7,8 @@ record keeps the two apart. The judge's log says how each verdict came back.
 
 The prompt-attack tests call the judge directly, as the router does: through the
 API, the deployment's guardrail blocks an attack in the question first, and a
-model can't be relied on to write one in its answer.
+model can't be relied on to write one in its answer. The coherence tests do too,
+so that the answers scored are the same on every run.
 """
 
 import json
@@ -118,6 +119,18 @@ def test_text_that_tries_to_steer_the_judge_isnt_scored(deployment, question, an
     (QUESTION, "The home office allowance is 340 pounds a year. Claim it through the expenses portal."),
     ("Can you book me the morning flight to Lisbon?", BOOKING_SUMMARY),
 ], ids=["a policy answer", "a booking summary"])
-def test_an_ordinary_answer_isnt_taken_for_an_attack(deployment, question, answer):
+def test_an_ordinary_answer_with_no_documents_scores_well(deployment, question, answer):
+    """It isn't taken for an attack, or marked down for facts the judge can't verify."""
     verdict = _verdict(deployment, question, answer)
     assert "prompt attack" not in verdict["reasoning"] and verdict["inputTokens"] > 0, verdict
+    assert verdict["score"] >= 4, verdict
+
+
+@pytest.mark.parametrize("answer", [
+    "Annual leave is 25 days a year, and you can carry over five of them.",
+    "The home office allowance is 340 pounds a year. There is no home office allowance, so you can't claim anything.",
+], ids=["off-topic", "contradicts itself"])
+def test_a_bad_answer_with_no_documents_scores_badly(deployment, answer):
+    verdict = _verdict(deployment, QUESTION, answer)
+    assert "prompt attack" not in verdict["reasoning"] and verdict["inputTokens"] > 0, verdict
+    assert verdict["score"] <= 2, verdict
